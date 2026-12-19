@@ -18,6 +18,12 @@ class AdjustmentRepository {
 	}
 
 	MonthSnapshot loadForAdjustment(String month, long expectedVersion) {
+		advanceVersion(month, expectedVersion);
+		return reader.loadMonth(month);
+	}
+
+	/** 호출한 서비스의 트랜잭션에서 월 행을 잠그고 성공할 때 사용할 버전을 반환한다. */
+	long advanceVersion(String month, long expectedVersion) {
 		int updated = jdbc.update("""
 				UPDATE monthly_plans SET version = version + 1
 				WHERE `month` = ? AND version = ?
@@ -30,7 +36,7 @@ class AdjustmentRepository {
 			throw new AdjustmentException(STALE_VERSION, "월 계획이 변경됐습니다. 다시 조회해 주세요.", "X-Plan-Version");
 		}
 
-		return reader.loadMonth(month);
+		return Math.incrementExact(expectedVersion);
 	}
 
 	void updateBudget(String month, Category category, long amount) {
