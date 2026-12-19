@@ -1,6 +1,7 @@
 package com.example.demo.budget.settlement;
 
 import com.example.demo.budget.web.AdjustmentException;
+import com.example.demo.common.money.MoneyLimits;
 import tools.jackson.databind.JsonNode;
 
 import static com.example.demo.budget.web.AdjustmentException.Code.INVALID_AMOUNT;
@@ -24,6 +25,6 @@ public record SettlementPreviewRequest(long actualAmount) {
 		if (!amount.isIntegralNumber() || !amount.canConvertToLong() || amount.longValue() < 0) {
 			throw new AdjustmentException(INVALID_AMOUNT, "실제 지출은 0원 이상의 정수로 입력해 주세요.", "actualAmount");
 		}
-		return amount.longValue();
+		return MoneyLimits.check(amount.longValue(), "actualAmount");
 	}
 }

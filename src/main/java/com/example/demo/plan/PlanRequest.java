@@ -16,6 +16,7 @@ import com.example.demo.budget.MonthSnapshot.Plan;
 import com.example.demo.budget.MonthSnapshot.Priority;
 import com.example.demo.common.error.ApiException;
 import com.example.demo.common.error.ErrorCode;
+import com.example.demo.common.money.MoneyLimits;
 
 import tools.jackson.databind.JsonNode;
 
@@ -36,6 +37,8 @@ final class PlanRequest {
                 amount(incomeNode, "allowance", "income.allowance", 0),
                 amount(incomeNode, "partTime", "income.partTime", 0),
                 amount(incomeNode, "other", "income.other", 0));
+        long earned = MoneyLimits.add(income.allowance(), income.partTime(), "income");
+        MoneyLimits.add(earned, income.other(), "income");
 
         Map<Category, Long> last = amounts(body, "last");
         Map<Category, Priority> priority = priorities(body);
@@ -48,8 +51,11 @@ final class PlanRequest {
     private static Map<Category, Long> amounts(JsonNode body, String name) {
         JsonNode node = object(body, name, name);
         var result = new EnumMap<Category, Long>(Category.class);
+        long total = 0;
         for (Category category : Category.values()) {
-            result.put(category, amount(node, category.name(), name + "." + category.name(), 0));
+            long value = amount(node, category.name(), name + "." + category.name(), 0);
+            total = MoneyLimits.add(total, value, name);
+            result.put(category, value);
         }
         rejectUnknownKeys(node, name);
         return result;

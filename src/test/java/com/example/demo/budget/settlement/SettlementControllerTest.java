@@ -101,7 +101,7 @@ class SettlementControllerTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"-1", "1.5", "\"0\"", "false", "9223372036854775808"})
+	@ValueSource(strings = {"-1", "1.5", "\"0\"", "false", "1000000000001", "9223372036854775807", "9223372036854775808"})
 	void rejectsInvalidAmountsBeforeSaving(String amount) throws Exception {
 		settle(SAVE.replace("90000", amount)).andExpect(status().is(422))
 				.andExpect(jsonPath("$.code").value("INVALID_AMOUNT")).andExpect(jsonPath("$.field").value("actualAmount"));

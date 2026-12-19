@@ -98,7 +98,7 @@ class SettlementPreviewControllerTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"-1", "1.5", "\"90000\"", "false", "9223372036854775808"})
+	@ValueSource(strings = {"-1", "1.5", "\"90000\"", "false", "1000000000001", "9223372036854775807", "9223372036854775808"})
 	void rejectsInvalidAmountsWithoutReading(String input) throws Exception {
 		preview("41", "{\"actualAmount\":" + input + "}").andExpect(status().is(422))
 				.andExpect(jsonPath("$.code").value("INVALID_AMOUNT")).andExpect(jsonPath("$.field").value("actualAmount"));

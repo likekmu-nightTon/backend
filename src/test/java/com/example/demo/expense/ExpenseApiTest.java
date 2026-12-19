@@ -18,6 +18,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import com.example.demo.DbTest;
 import com.example.demo.Fixtures;
+import com.example.demo.common.money.MoneyLimits;
 import com.example.demo.month.MonthStore;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -138,6 +139,70 @@ class ExpenseApiTest extends DbTest {
         saveStartPlan();
         post(1, body("CAFE", 1000, null)).andExpect(status().isCreated());
         assertThat(store.loadMonth("2026-12").expenses().get(0).memo()).isEmpty();
+    }
+
+    @Test
+    void A05_정산액과_일반_지출의_합계가_상한을_넘으면_저장과_버전_증가가_취소된다() throws Exception {
+        saveStartPlan();
+        var created = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post(BASE + "/events").header("X-Plan-Version", 1).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"약속","date":"2026-12-24","expectedAmount":120000,"optionCode":"CUT_CAFE"}
+                                """))
+                .andExpect(status().isCreated()).andReturn();
+        long eventId = JsonMapper.builder().build().readTree(created.getResponse().getContentAsByteArray())
+                .get("eventId").asLong();
+        mvc.perform(put(BASE + "/events/{id}/settlement", eventId).header("X-Plan-Version", 2)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"actualAmount\":" + MoneyLimits.MAX_WON + ",\"optionCode\":\"NONE\"}"))
+                .andExpect(status().isOk());
+        var before = store.loadMonth("2026-12");
+
+        var rejected = post(3, body("CAFE", 1000, null)).andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("INVALID_AMOUNT"));
+        assertThat(store.loadMonth("2026-12")).isEqualTo(before);
+        rejected.andExpect(jsonPath("$.field").value("amount"));
+        mvc.perform(get(BASE + "/home")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(3))
+                .andExpect(jsonPath("$.summary.actualSpent").value(MoneyLimits.MAX_WON));
+    }
+
+    @Test
+    void A05_단일_상한_초과와_A06_합계_초과는_거절하고_같은_버전으로_삭제할_수_있다() throws Exception {
+        saveStartPlan();
+        for (long amount : new long[] {MoneyLimits.MAX_WON + 1, Long.MAX_VALUE}) {
+            post(1, body("CAFE", amount, null)).andExpect(status().isUnprocessableContent())
+                    .andExpect(jsonPath("$.code").value("INVALID_AMOUNT"))
+                    .andExpect(jsonPath("$.field").value("amount"));
+        }
+        post(1, body("FOOD", MoneyLimits.MAX_WON - 1, null)).andExpect(status().isCreated());
+        long id = expenseIdOf(post(2, body("CAFE", 1, null)).andExpect(status().isCreated()));
+        var before = store.loadMonth("2026-12");
+        mvc.perform(put(BASE + "/expenses/{id}", id).header("X-Plan-Version", 3)
+                        .contentType(MediaType.APPLICATION_JSON).content(body("CAFE", 2, null)))
+                .andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("INVALID_AMOUNT"));
+        assertThat(store.loadMonth("2026-12")).isEqualTo(before);
+        mvc.perform(delete(BASE + "/expenses/{id}", id).header("X-Plan-Version", 3))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(4));
+        assertThat(cafeSpent()).isZero();
+    }
+
+    @Test
+    void A07_삭제_후에도_합계가_잘못되면_롤백하고_문제_지출을_삭제하면_복구된다() throws Exception {
+        saveStartPlan();
+        long validId = expenseIdOf(post(1, body("CAFE", 1000, null)).andExpect(status().isCreated()));
+        long invalidId = expenseIdOf(post(2, body("FOOD", 3000, null)).andExpect(status().isCreated()));
+        // 상한 도입 전에 저장된 과도한 금액을 재현한다.
+        jdbc.update("UPDATE expenses SET amount = ? WHERE expense_id = ?", Long.MAX_VALUE, invalidId);
+        var before = store.loadMonth("2026-12");
+        mvc.perform(delete(BASE + "/expenses/{id}", validId).header("X-Plan-Version", 3))
+                .andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.code").value("INVALID_AMOUNT"));
+        assertThat(store.loadMonth("2026-12")).isEqualTo(before);
+
+        mvc.perform(delete(BASE + "/expenses/{id}", invalidId).header("X-Plan-Version", 3))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(4));
+        mvc.perform(get(BASE + "/home")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.actualSpent").value(1000));
     }
 
     @Test

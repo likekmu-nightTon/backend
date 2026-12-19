@@ -3,6 +3,7 @@ package com.example.demo.budget.openapi;
 import com.example.demo.budget.Category;
 import com.example.demo.budget.MonthSnapshot;
 import com.example.demo.budget.event.EventPreviewRequest;
+import com.example.demo.common.money.MoneyLimits;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.media.ComposedSchema;
 import io.swagger.v3.oas.models.media.IntegerSchema;
@@ -80,7 +81,8 @@ final class BudgetRequestSchemas {
 	}
 
 	private static Schema<?> amount(String description) {
-		return new IntegerSchema().format("int64").minimum(BigDecimal.ZERO).description(description);
+		return new IntegerSchema().format("int64").minimum(BigDecimal.ZERO)
+				.maximum(BigDecimal.valueOf(MoneyLimits.MAX_WON)).description(description);
 	}
 
 	private static StringSchema choices(Enum<?>... values) {

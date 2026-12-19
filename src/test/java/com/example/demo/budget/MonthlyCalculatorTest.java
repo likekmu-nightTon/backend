@@ -9,6 +9,9 @@ import com.example.demo.budget.MonthSnapshot.Plan;
 import com.example.demo.budget.MonthlyCalculation.CategoryBalance;
 import com.example.demo.budget.MonthlyCalculation.Option;
 import com.example.demo.budget.MonthlyCalculation.Warning;
+import com.example.demo.common.error.ApiException;
+import com.example.demo.common.error.ErrorCode;
+import com.example.demo.common.money.MoneyLimits;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -283,7 +286,21 @@ class MonthlyCalculatorTest {
 	void overflowingTotalsCannotSilentlyWrapToNegativeAmounts() {
 		var income = new Income(Long.MAX_VALUE, 1, 0);
 		var snapshot = new MonthSnapshot(1, plan(income, TRIP, BUDGET), List.of(), List.of(), List.of());
-		assertThatThrownBy(() -> calculator.calculate(snapshot)).isInstanceOf(ArithmeticException.class);
+		assertThatThrownBy(() -> calculator.calculate(snapshot))
+				.isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.INVALID_AMOUNT));
+	}
+
+	@Test
+	void rejectsOversizedCategoryAndCombinedSpendingEvenWhenEveryInputFits() {
+		var atLimit = month(List.of(cafe(1, MoneyLimits.MAX_WON)), List.of());
+		assertThat(calculator.calculate(atLimit).summary().actualSpent()).isEqualTo(MoneyLimits.MAX_WON);
+
+		var sameCategory = month(List.of(cafe(1, MoneyLimits.MAX_WON), cafe(2, 1)), List.of());
+		var mixed = month(atLimit.expenses(), List.of(new Event(41, "약속", TODAY, 0, 1L)));
+		for (var invalid : List.of(sameCategory, mixed)) {
+			assertThatThrownBy(() -> calculator.calculate(invalid))
+					.isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.INVALID_AMOUNT));
+		}
 	}
 
 	@Test

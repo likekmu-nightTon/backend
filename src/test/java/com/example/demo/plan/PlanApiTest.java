@@ -73,6 +73,18 @@ class PlanApiTest extends DbTest {
     }
 
     @Test
+    void 수입_합계가_상한과_같으면_허용하고_1원_더_큰_수정은_거절한다() throws Exception {
+        String valid = PlanValidationTest.SAMPLE.replace("\"allowance\": 400000", "\"allowance\": 999999600000");
+        putPlan(0, valid).andExpect(status().isOk());
+        var before = store.loadMonth("2026-12");
+        putPlan(1, valid.replace("999999600000", "999999600001"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("INVALID_AMOUNT"))
+                .andExpect(jsonPath("$.field").value("income"));
+        assertThat(store.loadMonth("2026-12")).isEqualTo(before);
+    }
+
+    @Test
     void 항목이_빠진_계획은_저장되지_않는다() throws Exception {
         putPlan(0, PlanValidationTest.SAMPLE.replace("\"CAFE\": 60000, ", ""))
                 .andExpect(status().isUnprocessableContent())

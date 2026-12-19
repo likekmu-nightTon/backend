@@ -5,6 +5,7 @@ import com.example.demo.budget.MonthSnapshot.Goal;
 import com.example.demo.budget.MonthSnapshot.Plan;
 import com.example.demo.budget.MonthlyCalculation.CategoryBalance;
 import com.example.demo.budget.MonthlyCalculation.Summary;
+import com.example.demo.common.money.MoneyLimits;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -53,7 +54,8 @@ public class MonthlyCalculator {
 	private static List<CategoryBalance> categoryBalances(Plan plan, List<Expense> expenses) {
 		var spending = new EnumMap<Category, Long>(Category.class);
 		for (var expense : expenses) {
-			spending.merge(expense.category(), expense.amount(), Math::addExact);
+			long spent = spending.getOrDefault(expense.category(), 0L);
+			spending.put(expense.category(), MoneyLimits.add(spent, expense.amount(), "amount"));
 		}
 
 		var categories = new ArrayList<CategoryBalance>();
@@ -72,8 +74,8 @@ public class MonthlyCalculator {
 		long actualSpent = 0;
 		for (var item : categories) {
 			long budget = plan.budget().get(item.category());
-			budgetTotal = addExact(budgetTotal, budget);
-			actualSpent = addExact(actualSpent, item.spent());
+			budgetTotal = MoneyLimits.add(budgetTotal, budget, "budget");
+			actualSpent = MoneyLimits.add(actualSpent, item.spent(), "amount");
 			// 한 항목의 초과 지출은 다른 항목의 미사용 예산과 상계하지 않는다.
 			livingCost = addExact(livingCost, Math.max(budget, item.spent()));
 		}
@@ -81,17 +83,18 @@ public class MonthlyCalculator {
 		long eventCost = 0;
 		for (var event : snapshot.events()) {
 			if (event.actualAmount() == null) {
-				eventCost = addExact(eventCost, event.expectedAmount());
+				eventCost = MoneyLimits.add(eventCost, event.expectedAmount(), "expectedAmount");
 			} else {
-				eventCost = addExact(eventCost, event.actualAmount());
-				actualSpent = addExact(actualSpent, event.actualAmount());
+				eventCost = MoneyLimits.add(eventCost, event.actualAmount(), "actualAmount");
+				actualSpent = MoneyLimits.add(actualSpent, event.actualAmount(), "actualAmount");
 			}
 		}
 
 		var income = plan.income();
-		long incomeTotal = addExact(addExact(income.allowance(), income.partTime()), income.other());
+		long incomeTotal = MoneyLimits.add(income.allowance(), income.partTime(), "income");
+		incomeTotal = MoneyLimits.add(incomeTotal, income.other(), "income");
 		Goal goal = plan.goal();
-		long monthlySaving = goal == null ? 0 : goal.monthlySaving();
+		long monthlySaving = goal == null ? 0 : MoneyLimits.check(goal.monthlySaving(), "goal.monthlySaving");
 		long afterLivingCost = subtractExact(incomeTotal, livingCost);
 		long available = subtractExact(subtractExact(afterLivingCost, eventCost), monthlySaving);
 		return new Summary(incomeTotal, budgetTotal, livingCost, eventCost, actualSpent, available,
