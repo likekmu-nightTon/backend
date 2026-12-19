@@ -7,6 +7,7 @@ import org.springframework.stereotype.Repository;
 import java.sql.Statement;
 import java.time.LocalDate;
 
+import static com.example.demo.budget.AdjustmentException.Code.NOT_FOUND;
 import static com.example.demo.budget.AdjustmentException.Code.SAVE_FAILED;
 
 @Repository
@@ -53,6 +54,14 @@ class EventRepository {
 		}
 		if (updated != 1) {
 			throw new AdjustmentException(SAVE_FAILED, "일정을 수정할 수 없습니다.", null);
+		}
+	}
+
+	void delete(String month, long eventId) {
+		// 정산액은 일정 행에 있고, 해당 일정의 감액 이력은 외래 키로 함께 삭제된다.
+		int deleted = jdbc.update("DELETE FROM events WHERE `month` = ? AND event_id = ?", month, eventId);
+		if (deleted == 0) {
+			throw new AdjustmentException(NOT_FOUND, "해당 월에 일정이 없습니다.", "eventId");
 		}
 	}
 

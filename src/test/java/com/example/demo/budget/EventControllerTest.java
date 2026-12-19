@@ -22,6 +22,7 @@ import java.util.List;
 import static com.example.demo.budget.AdjustmentException.Code.*;
 import static com.example.demo.budget.Category.CAFE;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -77,6 +78,55 @@ class EventControllerTest {
 		var previous = new Event(41, "약속", DATE, 100_000, actual);
 		when(adjustments.loadForAdjustment(MONTH, 2))
 				.thenReturn(new MonthSnapshot(3, plan, List.of(), List.of(previous), List.of()));
+	}
+
+	private ResultActions deleteEvent() throws Exception {
+		return mvc.perform(delete(PATH + "/41", MONTH).header("X-Plan-Version", 2));
+	}
+
+	@Test
+	void deletesWithoutRequestBodyAndReturnsTheDeletedIdAndNewVersion() throws Exception {
+		when(adjustments.advanceVersion(MONTH, 2)).thenReturn(3L);
+		deleteEvent().andExpect(status().isOk())
+				.andExpect(jsonPath("$.eventId").value(41))
+				.andExpect(jsonPath("$.version").value(3));
+		var order = inOrder(adjustments, events);
+		order.verify(adjustments).advanceVersion(MONTH, 2);
+		order.verify(events).delete(MONTH, 41);
+		verifyNoMoreInteractions(adjustments, events);
+	}
+
+	@Test
+	void rejectsInvalidDeleteParametersBeforeStorage() throws Exception {
+		mvc.perform(delete(PATH + "/41", MONTH)).andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.field").value("X-Plan-Version"));
+		mvc.perform(delete(PATH + "/41", MONTH).header("X-Plan-Version", "-1"))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+		mvc.perform(delete(PATH + "/41", "2026-13").header("X-Plan-Version", 2))
+				.andExpect(status().is(422)).andExpect(jsonPath("$.code").value("INVALID_DATE"));
+		mvc.perform(delete(PATH + "/0", MONTH).header("X-Plan-Version", 2))
+				.andExpect(status().is(422)).andExpect(jsonPath("$.field").value("eventId"));
+		verifyNoInteractions(adjustments, events);
+	}
+
+	@Test
+	void neverDeletesWhenVersionCheckFails() throws Exception {
+		when(adjustments.advanceVersion(MONTH, 2))
+				.thenThrow(new AdjustmentException(PLAN_REQUIRED, "계획 없음", null))
+				.thenThrow(new AdjustmentException(STALE_VERSION, "버전 충돌", "X-Plan-Version"));
+		deleteEvent().andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PLAN_REQUIRED"));
+		deleteEvent().andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("STALE_VERSION"));
+		verifyNoInteractions(events);
+	}
+
+	@Test
+	void distinguishesMissingEventAndDatabaseFailureOnDelete() throws Exception {
+		when(adjustments.advanceVersion(MONTH, 2)).thenReturn(3L);
+		doThrow(new AdjustmentException(NOT_FOUND, "해당 월에 일정이 없습니다.", "eventId"))
+				.doThrow(new DataIntegrityViolationException("SQL")).when(events).delete(MONTH, 41);
+		deleteEvent().andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"))
+				.andExpect(jsonPath("$.field").value("eventId"));
+		deleteEvent().andExpect(status().isInternalServerError()).andExpect(jsonPath("$.code").value("SAVE_FAILED"));
 	}
 
 	@Test

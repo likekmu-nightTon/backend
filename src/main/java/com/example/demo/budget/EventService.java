@@ -32,6 +32,13 @@ public class EventService {
 		return save(month, expectedVersion, eventId, request);
 	}
 
+	@Transactional
+	public EventResponse delete(String month, long expectedVersion, long eventId) {
+		long version = adjustments.advanceVersion(month, expectedVersion);
+		events.delete(month, eventId);
+		return new EventResponse(version, eventId);
+	}
+
 	private EventResponse save(String month, long expectedVersion, Long eventId, EventSaveRequest request) {
 		// 월 행을 잠근 뒤 최신 상태에서 선택지를 다시 계산한다. 실패하면 버전 증가도 함께 롤백된다.
 		MonthSnapshot snapshot = adjustments.loadForAdjustment(month, expectedVersion);

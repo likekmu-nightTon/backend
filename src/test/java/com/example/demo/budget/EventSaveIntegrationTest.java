@@ -16,6 +16,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.LocalDate;
 
 import static com.example.demo.budget.AdjustmentException.Code.STALE_VERSION;
+import static com.example.demo.budget.EventPreviewRequest.Action.DELETE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -31,6 +32,9 @@ class EventSaveIntegrationTest {
 
 	@Autowired
 	private EventService service;
+
+	@Autowired
+	private EventPreviewService previews;
 
 	@Autowired
 	private MonthSnapshotReader reader;
@@ -174,6 +178,67 @@ class EventSaveIntegrationTest {
 		assertThatThrownBy(() -> service.update(MONTH, 2, id, edit))
 				.isInstanceOfSatisfying(AdjustmentException.class, e -> assertThat(e.code).isEqualTo(STALE_VERSION));
 		assertThat(reader.loadMonth(MONTH)).isEqualTo(beforeRetry);
+	}
+
+	@Test
+	void deletingPlannedEventReleasesItsCostAndKeepsTheConfirmedBudget() {
+		long id = createWithCafeCut();
+		var before = reader.loadMonth(MONTH);
+		var preview = previews.preview(MONTH, 2, new EventPreviewRequest(DELETE, id, null, null, null));
+		assertThat(preview.availableBefore()).isZero();
+		assertThat(preview.availableBeforeAdjustment()).isEqualTo(120_000);
+		assertThat(preview.options()).isEmpty();
+		assertThat(reader.loadMonth(MONTH)).isEqualTo(before);
+
+		assertThat(service.delete(MONTH, 2, id)).isEqualTo(new EventResponse(3, id));
+		var after = reader.loadMonth(MONTH);
+		assertThat(after.version()).isEqualTo(3);
+		assertThat(after.events()).isEmpty();
+		assertThat(after.eventCuts()).isEmpty();
+		assertThat(after.plan()).isEqualTo(before.plan());
+		assertThat(after.plan().budget()).containsEntry(Category.CAFE, 40_000L);
+		var summary = calculator.calculate(after).summary();
+		assertThat(summary.available()).isEqualTo(preview.availableBeforeAdjustment());
+		assertThat(summary.eventCost()).isZero();
+		assertThat(summary.actualSpent()).isZero();
+	}
+
+	@ParameterizedTest
+	@ValueSource(longs = {0, 90_000, 150_000})
+	void deletingSettlementRemovesOnlyItsActualAmountAndLinkedCuts(long actual) {
+		long id = createWithCafeCut();
+		service.update(MONTH, 2, id, new EventSaveRequest("저녁", DATE, 130_000, "CUT_SHOPPING"));
+		service.update(MONTH, 3, id, new EventSaveRequest("저녁", DATE, 140_000, "REDUCE_SAVING"));
+		long otherId = service.create(MONTH, 4, new EventSaveRequest("점심", DATE, 10_000, "CUT_FOOD")).eventId();
+		jdbc.update("UPDATE events SET actual_amount = ? WHERE `month` = ? AND event_id = ?", actual, MONTH, id);
+		jdbc.update("INSERT INTO expenses (`month`, category, spent_on, amount) VALUES (?, 'CAFE', ?, 5000)", MONTH, DATE);
+		var before = reader.loadMonth(MONTH);
+		assertThat(before.eventCuts()).hasSize(3);
+		var original = calculator.calculate(before).summary();
+
+		assertThat(service.delete(MONTH, 5, id)).isEqualTo(new EventResponse(6, id));
+		var after = reader.loadMonth(MONTH);
+		assertThat(after.version()).isEqualTo(6);
+		assertThat(after.events()).containsExactly(new Event(otherId, "점심", DATE, 10_000, null));
+		assertThat(after.eventCuts()).containsExactly(new EventCut(otherId, Category.FOOD, 10_000, 0));
+		assertThat(after.expenses()).isEqualTo(before.expenses());
+		assertThat(after.plan()).isEqualTo(before.plan());
+		assertThat(after.plan().goal().monthlySaving()).isEqualTo(90_000);
+		var summary = calculator.calculate(after).summary();
+		assertThat(summary.eventCost()).isEqualTo(10_000);
+		assertThat(summary.actualSpent()).isEqualTo(5_000);
+		assertThat(original.actualSpent() - summary.actualSpent()).isEqualTo(actual);
+		assertThat(summary.available() - original.available()).isEqualTo(actual);
+	}
+
+	@Test
+	void duplicateDeleteWithTheSameVersionCannotAdvanceTheMonthTwice() {
+		long id = createWithCafeCut();
+		service.delete(MONTH, 2, id);
+		var after = reader.loadMonth(MONTH);
+		assertThatThrownBy(() -> service.delete(MONTH, 2, id))
+				.isInstanceOfSatisfying(AdjustmentException.class, e -> assertThat(e.code).isEqualTo(STALE_VERSION));
+		assertThat(reader.loadMonth(MONTH)).isEqualTo(after);
 	}
 
 	private long createWithCafeCut() {

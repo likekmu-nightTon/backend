@@ -1,6 +1,7 @@
 package com.example.demo.budget;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -35,6 +36,12 @@ public class EventController {
 			@RequestBody JsonNode body) {
 		return service.update(month, MonthRequest.version(month, version), parseEventId(eventId),
 				EventSaveRequest.from(month, body));
+	}
+
+	@DeleteMapping("/api/v1/months/{month}/events/{eventId}")
+	public EventResponse delete(@PathVariable String month, @PathVariable String eventId,
+			@RequestHeader(name = VERSION_HEADER, required = false) String version) {
+		return service.delete(month, MonthRequest.version(month, version), parseEventId(eventId));
 	}
 
 	private static long parseEventId(String value) {
