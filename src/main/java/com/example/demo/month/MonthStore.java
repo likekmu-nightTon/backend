@@ -9,6 +9,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.function.LongSupplier;
 
+import com.example.demo.finance.Finance.Account;
 import com.example.demo.finance.FinanceRepository;
 import com.example.demo.finance.GoalRepository;
 import com.example.demo.budget.MonthlyCalculator;
@@ -124,7 +125,7 @@ public class MonthStore {
                 WHERE e.`month` = ? ORDER BY event_date, e.event_id
                 """,
                 (rs, i) -> new Event(rs.getLong("event_id"), rs.getString("title"),
-                        rs.getObject("event_date", LocalDate.class), rs.getLong("expected_amount"),
+                        rs.getObject("event_date", LocalDate.class), nullableLong(rs, "expected_amount"),
                         nullableLong(rs, "actual_amount"), rs.getString("category"), rs.getString("start_time"),
                         rs.getString("google_event_id")),
                 month);
@@ -171,8 +172,8 @@ public class MonthStore {
         try {
             return writeTx.execute(status -> {
                 long newVersion = bumpVersion(month, expectedVersion, changes);
-                if (expectedVersion == 0) finance.carryFixed(month);
-                else goals.migrate(month);
+                if (expectedVersion != 0) goals.migrate(month);
+                var oldGoals = expectedVersion == 0 ? List.<Account>of() : goals.accounts(month);
                 Long targetId = null;
                 Long createdEventId = null;
                 for (MonthChange change : changes) {
@@ -186,6 +187,7 @@ public class MonthStore {
                 }
                 if (write != null) targetId = write.getAsLong();
                 // 새 수입, 고정비, 모든 목표와 기존 월 계획을 합친 결과가 범위를 벗어나면 전체 롤백.
+                goals.propagate(month, oldGoals);
                 calculator.calculate(readSnapshot(month));
                 return new SaveResult(newVersion, targetId);
             });
@@ -231,10 +233,14 @@ public class MonthStore {
                 savePlan(month, version, c.plan());
                 yield null;
             }
-            case AddExpense c -> insert(
-                    "INSERT INTO expenses (`month`, category, spent_on, amount, memo) VALUES (?, ?, ?, ?, ?)",
-                    month, c.category().name(), c.date(), c.amount(), memo(c.memo()));
+            case AddExpense c -> {
+                ensureExpenseBudget(month, c.category());
+                yield insert(
+                            "INSERT INTO expenses (`month`, category, spent_on, amount, memo) VALUES (?, ?, ?, ?, ?)",
+                            month, c.category().name(), c.date(), c.amount(), memo(c.memo()));
+            }
             case UpdateExpense c -> {
+                ensureExpenseBudget(month, c.category());
                 requireFound(jdbc.update(
                         "UPDATE expenses SET category = ?, spent_on = ?, amount = ?, memo = ? "
                                 + "WHERE expense_id = ? AND `month` = ?",
@@ -293,6 +299,10 @@ public class MonthStore {
                 }
                 yield null;
             }
+            case MonthChange.DepositSurplus c -> {
+                goals.depositSurplus(month, c.goalId(), c.amount());
+                yield null;
+            }
             case ChangeMonthlySaving c -> {
                 goals.changeMonthlySaving(month, c.delta());
                 yield null;
@@ -320,13 +330,42 @@ public class MonthStore {
         };
     }
 
-    /** A03 계획 저장. category_budgets는 지우지 않고 갱신한다 (지출이 외래 키로 연결돼 있어서). */
+    /** 예전 계획에 없는 신규 분류는 첫 지출부터 0원 예산으로 관리한다. */
+    private void ensureExpenseBudget(String month, Category category) {
+        if (category == Category.SOCIAL || category == Category.CAFE) {
+            jdbc.update("""
+                    INSERT INTO category_budgets (`month`, category, last_amount, priority, budget_amount)
+                    VALUES (?, ?, 0, 'KEEP', 0) ON DUPLICATE KEY UPDATE category = category_budgets.category
+                    """, month, category.name());
+        }
+    }
+
+    /** 월 계획에서 빠진 선택 항목은 연결된 지출·일정·절감 내역이 없을 때만 제거한다. */
+    private void removeOmittedCategories(String month, Plan plan) {
+        for (var category : List.of(Category.CAFE, Category.SOCIAL)) {
+            if (plan.budget().containsKey(category)) continue;
+            String name = category.name();
+            if (jdbc.queryForObject("""
+                    SELECT EXISTS(SELECT 1 FROM category_budgets WHERE `month` = ? AND category = ?)
+                       AND (EXISTS(SELECT 1 FROM expenses WHERE `month` = ? AND category = ?)
+                         OR EXISTS(SELECT 1 FROM event_cuts WHERE `month` = ? AND category = ?)
+                         OR EXISTS(SELECT 1 FROM event_details WHERE `month` = ? AND category = ?))
+                    """, Boolean.class, month, name, month, name, month, name, month, name)) {
+                throw new ApiException(ErrorCode.INVALID_FIELD,
+                        "지출이나 일정에 사용한 항목은 계획에 포함해 주세요.", "budget." + name);
+            }
+            jdbc.update("DELETE FROM category_budgets WHERE `month` = ? AND category = ?", month, name);
+        }
+    }
+
+    /** A03 계획 저장. 사용 중인 항목은 연결을 유지한 채 갱신한다. */
     private void savePlan(String month, long version, Plan plan) {
         Income income = plan.income();
         jdbc.update("UPDATE monthly_plans SET allowance = ?, part_time = ?, other_income = ? WHERE `month` = ?",
                 income.allowance(), income.partTime(), income.other(), month);
 
-        for (Category category : Category.values()) {
+        if (version > 1) removeOmittedCategories(month, plan);
+        for (Category category : plan.budget().keySet()) {
             jdbc.update("INSERT INTO category_budgets (`month`, category, last_amount, priority, budget_amount) "
                             + "VALUES (?, ?, ?, ?, ?) AS n ON DUPLICATE KEY UPDATE "
                             + "last_amount = n.last_amount, priority = n.priority, budget_amount = n.budget_amount",
@@ -334,7 +373,12 @@ public class MonthStore {
                     plan.budget().get(category));
         }
 
-        goals.savePrimary(month, version, plan.goal());
+        if (version == 1) {
+            goals.initialize(month, plan.goal());
+            finance.carryFixed(month);
+        } else {
+            goals.savePrimary(month, version, plan.goal());
+        }
     }
 
     /** INSERT 후 DB가 새로 발급한 ID를 돌려준다. */

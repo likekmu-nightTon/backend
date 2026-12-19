@@ -48,15 +48,18 @@ final class PlanRequest {
         Map<Category, Priority> priority = priorities(body);
         Map<Category, Long> budget = amounts(body, "budget");
 
+        if (!last.keySet().equals(budget.keySet()) || !priority.keySet().equals(budget.keySet())) {
+            throw new ApiException(ErrorCode.INVALID_FIELD, "지난달 지출·우선순위·예산의 카테고리를 일치시켜 주세요.", "budget");
+        }
         return new Plan(income, last, priority, budget, goal(body, allowUndated));
     }
 
-    /** last, budget: 7개 항목 모두 0원 이상 정수. */
+    /** last, budget: 계획 항목 모두 0원 이상 정수. */
     private static Map<Category, Long> amounts(JsonNode body, String name) {
         JsonNode node = object(body, name, name);
         var result = new EnumMap<Category, Long>(Category.class);
         long total = 0;
-        for (Category category : Category.values()) {
+        for (Category category : Category.planKeys(node.has("CAFE"), node.has("SOCIAL"))) {
             long value = amount(node, category.name(), name + "." + category.name(), 0);
             total = MoneyLimits.add(total, value, name);
             result.put(category, value);
@@ -65,11 +68,11 @@ final class PlanRequest {
         return result;
     }
 
-    /** priority: 7개 항목 모두 ESSENTIAL, KEEP, REDUCE, INCREASE 중 하나. */
+    /** priority: 모든 계획 항목에 ESSENTIAL, KEEP, REDUCE, INCREASE 중 하나. */
     private static Map<Category, Priority> priorities(JsonNode body) {
         JsonNode node = object(body, "priority", "priority");
         var result = new EnumMap<Category, Priority>(Category.class);
-        for (Category category : Category.values()) {
+        for (Category category : Category.planKeys(node.has("CAFE"), node.has("SOCIAL"))) {
             result.put(category, code(node, category.name(), "priority." + category.name(), Priority.class));
         }
         rejectUnknownKeys(node, "priority");
@@ -77,8 +80,8 @@ final class PlanRequest {
     }
 
     private static void rejectUnknownKeys(JsonNode node, String name) {
-        if (node.size() != Category.values().length) {
-            throw new ApiException(ErrorCode.INVALID_FIELD, "정해진 7개 항목만 입력해 주세요.", name);
+        if (node.size() != Category.planKeys(node.has("CAFE"), node.has("SOCIAL")).size()) {
+            throw new ApiException(ErrorCode.INVALID_FIELD, "지원하는 소비 항목만 입력해 주세요.", name);
         }
     }
 

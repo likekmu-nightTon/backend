@@ -6,7 +6,7 @@ import tools.jackson.databind.JsonNode;
 import static com.example.demo.budget.web.AdjustmentException.Code.INVALID_FIELD;
 
 /** 예전 클라이언트가 필드를 생략하면 기존 상세 정보를 유지한다. */
-public record EventMetadata(Kind category, String startTime, String googleEventId, boolean clearTime) {
+public record EventMetadata(Kind category, String startTime, String googleEventId, boolean clearTime, boolean omittedEstimate) {
     public enum Kind { SOCIAL, FOOD, HOBBY, SHOPPING, OTHER }
 
     static EventMetadata from(JsonNode body) {
@@ -21,7 +21,7 @@ public record EventMetadata(Kind category, String startTime, String googleEventI
         boolean clear = body.has("startTime") && body.path("startTime").isNull();
         String time = clear ? null : value(body, "startTime", "([01][0-9]|2[0-3]):[0-5][0-9]");
         String google = value(body, "googleEventId", "[a-zA-Z0-9_-]{1,1024}");
-        return new EventMetadata(category, time, google, clear);
+        return new EventMetadata(category, time, google, clear, !body.has("expectedAmount"));
     }
 
     private static String value(JsonNode body, String field, String pattern) {

@@ -14,10 +14,10 @@ public class PlanPreviewService {
 		var budget = new EnumMap<Category, Long>(Category.class);
 		long lastTotal = 0;
 		long budgetTotal = 0;
-		for (Category category : Category.values()) {
+		for (Category category : request.last().keySet()) {
 			long last = request.last().get(category);
 			long step = switch (category) {
-				case FOOD, SHOPPING, CAFE -> 20_000L;
+				case FOOD, SHOPPING, CAFE, SOCIAL -> 20_000L;
 				case TRANSIT, SUBSCRIPTION, DAILY, HOBBY -> 10_000L;
 			};
 			try {

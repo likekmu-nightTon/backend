@@ -37,20 +37,20 @@ public final class Finance {
         }
     }
 
-    public record Account(long goalId, GoalCategory category, Goal goal, long deposited) {
+    public record Account(long goalId, GoalCategory category, Goal goal, long deposited, String originMonth) {
         public GoalView view(boolean main) {
             LocalDate date = goal.targetDate();
             LocalDate today = Months.today();
             long remaining = Math.max(0, goal.targetAmount() - goal.savedAmount());
             long months = date == null ? 1 : Math.max(1, ChronoUnit.MONTHS.between(YearMonth.from(today), YearMonth.from(date)) + 1);
-            return new GoalView(goalId, main, category, goal.name(), date, goal.targetAmount(), goal.savedAmount(),
+            return new GoalView(goalId, originMonth, main, category, goal.name(), date, goal.targetAmount(), goal.savedAmount(),
                     goal.monthlySaving(), deposited, date == null ? null : ChronoUnit.DAYS.between(today, date),
                     remaining, date == null ? null : (remaining + months - 1) / months,
                     MonthlyCalculator.rate(goal, 0), MonthlyCalculator.rate(goal, goal.monthlySaving()));
         }
     }
 
-    public record GoalView(long goalId, boolean primary, GoalCategory category, String name,
+    public record GoalView(long goalId, String originMonth, boolean primary, GoalCategory category, String name,
                            @Nullable LocalDate targetDate, long targetAmount, long savedAmount, long monthlySaving,
                            long deposited, @Nullable Long daysLeft, long remainingAmount, @Nullable Long requiredMonthlySaving,
                            BigDecimal currentRate, BigDecimal projectedRate) {}

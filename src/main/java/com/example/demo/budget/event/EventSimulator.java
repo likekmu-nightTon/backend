@@ -33,7 +33,7 @@ class EventSimulator {
 	}
 
 	/** 정산 여부는 저장 시 사용하고 미리보기 응답에는 노출하지 않는다. */
-	record Simulation(EventPreviewResponse preview, boolean settled) {}
+	record Simulation(EventPreviewResponse preview, boolean settled, Long estimate) {}
 
 	Simulation evaluate(MonthSnapshot snapshot, EventPreviewRequest request) {
 		Event previous = request.action() == CREATE ? null : snapshot.events().stream()
@@ -47,7 +47,9 @@ class EventSimulator {
 			throw new AdjustmentException(INVALID_OPTION, "외부 일정 연결을 확인해 주세요.", "googleEventId");
 		}
 		boolean settled = previous != null && previous.actualAmount() != null;
-		if (request.action() == UPDATE && settled && previous.expectedAmount() != request.expectedAmount()) {
+		Long estimate = previous != null && request.metadata() != null && request.metadata().omittedEstimate()
+				? previous.expectedAmount() : request.expectedAmount();
+		if (request.action() == UPDATE && settled && !java.util.Objects.equals(previous.expectedAmount(), estimate)) {
 			throw new AdjustmentException(SETTLED_EVENT, "정산한 일정의 예상 금액은 변경할 수 없습니다.", "expectedAmount");
 		}
 
@@ -56,10 +58,12 @@ class EventSimulator {
 		if (previous != null) {
 			events.remove(previous);
 		}
+		String kind = previous == null ? null : previous.category();
+		if (request.metadata() != null && request.metadata().category() != null) kind = request.metadata().category().name();
+		Category target = Category.forEvent(kind);
 		if (request.action() != DELETE) {
-			// 새 일정의 임시 ID는 저장하거나 응답에 노출하지 않는다.
 			events.add(new Event(previous == null ? 0 : previous.eventId(), request.title(), request.date(),
-					request.expectedAmount(), settled ? previous.actualAmount() : null));
+					estimate, settled ? previous.actualAmount() : null, kind, null, null));
 		}
 		var changed = new MonthSnapshot(snapshot.version(), snapshot.plan(), snapshot.expenses(), events, snapshot.eventCuts());
 		MonthlyCalculation result;
@@ -71,34 +75,57 @@ class EventSimulator {
 			throw new AdjustmentException(INVALID_AMOUNT, "월별 계산이 가능한 금액을 초과했습니다.", "expectedAmount");
 		}
 
-		// 정산된 일정의 제목·날짜 수정으로 기존 적자를 새로 배분하지 않는다.
-		List<Option> options = shortfall == 0 || request.action() == DELETE || settled ? List.of()
-				: options(snapshot.plan(), result, request.expectedAmount(), shortfall);
-		var preview = new EventPreviewResponse(snapshot.version(), shortfall == 0 ? WITHIN_BUDGET : OVER_BUDGET,
-				before, result.summary().available(), shortfall, options);
-		return new Simulation(preview, settled);
+		boolean unestimated = request.action() != DELETE && !settled && estimate == null;
+		var balance = result.categories().stream().filter(c -> c.category() == target).findFirst().orElse(null);
+		long amount = settled ? previous.actualAmount() : estimate == null ? 0L : estimate;
+		long monthlyShortfall = shortfall;
+		long gap = 0;
+		EventPreviewResponse.CategoryImpact impact = null;
+		if (balance != null && request.action() != DELETE) {
+			// 기존에 있던 초과분과 이번 일정이 추가로 초과하는 금액을 구분한다.
+			gap = Math.min(amount, Math.max(0, -balance.remaining()));
+			impact = new EventPreviewResponse.CategoryImpact(target, balance.remaining() + amount,
+					balance.remaining(), gap, monthlyShortfall);
+			shortfall = Math.max(monthlyShortfall, gap);
+		}
+		boolean skip = request.action() == DELETE || settled || unestimated;
+		List<Option> options = skip || shortfall == 0 ? List.of()
+				: options(snapshot.plan(), result, amount, shortfall, balance == null ? null : target, gap);
+		var status = unestimated ? UNESTIMATED : shortfall == 0 ? WITHIN_BUDGET : OVER_BUDGET;
+		var preview = new EventPreviewResponse(snapshot.version(), status, before, result.summary().available(),
+				shortfall, options, impact);
+		return new Simulation(preview, settled, estimate);
 	}
 
-	private static List<Option> options(Plan plan, MonthlyCalculation result, long expected, long shortfall) {
+	private static List<Option> options(Plan plan, MonthlyCalculation result, long expected, long shortfall,
+			Category target, long gap) {
 		var options = new ArrayList<Option>();
+		long available = result.summary().available();
 		var rate = result.summary().projectedRate();
-		// 각각 단독으로 부족액을 전액 충당할 수 있는 안만 반환한다.
-		long after = Math.addExact(result.summary().available(), shortfall);
-		if (expected >= shortfall) {
+		long after = Math.addExact(available, shortfall);
+		if (expected >= shortfall && (target == null || gap >= shortfall)) {
 			options.add(new Option("LOWER_EXPECTED", "약속 예산을 " + won(expected - shortfall) + "으로 조정",
 					Map.of(), 0, -shortfall, after, rate));
 		}
+		Map<Category, Long> increase = gap == 0 ? Map.of() : Map.of(target, gap);
+		if (gap > 0 && available >= 0) {
+			options.add(new Option("USE_AVAILABLE", "여유 금액 " + won(gap) + " 사용",
+					increase, 0, 0, available, rate));
+		}
 		for (var source : result.categories()) {
-			if (canCut(plan, source, shortfall)) {
-				Category category = source.category();
+			Category category = source.category();
+			if (category != target && canCut(plan, source, shortfall)) {
+				var delta = new java.util.EnumMap<Category, Long>(Category.class);
+				delta.putAll(increase);
+				delta.put(category, -shortfall);
 				options.add(new Option("CUT_" + category.name(), cutLabel(category, shortfall, "카페 방문"),
-						Map.of(category, -shortfall), 0, 0, after, rate));
+						delta, 0, 0, after, rate));
 			}
 		}
 		var goal = plan.goal();
 		if (goal != null && goal.monthlySaving() >= shortfall) {
 			options.add(new Option("REDUCE_SAVING", "이번 달 저축 " + won(shortfall) + " 줄이기",
-					Map.of(), -shortfall, 0, after, MonthlyCalculator.rate(goal, goal.monthlySaving() - shortfall)));
+					increase, -shortfall, 0, after, MonthlyCalculator.rate(goal, goal.monthlySaving() - shortfall)));
 		}
 		return options;
 	}

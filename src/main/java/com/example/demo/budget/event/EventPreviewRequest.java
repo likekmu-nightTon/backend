@@ -30,7 +30,7 @@ public record EventPreviewRequest(Action action, Long eventId, String title, Loc
 
 		var details = EventDetails.from(month, body);
 		var metadata = EventMetadata.from(body);
-		requireSize(body, (action == Action.CREATE ? 4 : 5) + metadata.size());
+		requireSize(body, (action == Action.CREATE ? 3 : 4) + metadata.size() + (metadata.omittedEstimate() ? 0 : 1));
 		return new EventPreviewRequest(action, id, details.title(), details.date(), details.expectedAmount(), metadata);
 	}
 

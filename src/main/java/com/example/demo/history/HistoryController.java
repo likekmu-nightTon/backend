@@ -59,12 +59,12 @@ public class HistoryController {
     @GetMapping("/api/v1/months/{month}/events")
     public Items<EventItem> events(@PathVariable String month) {
         return new Items<>(jdbc.query(EVENTS_SQL, (rs, i) -> {
-            long actual = rs.getLong("actual_amount");
-            Long actualAmount = rs.wasNull() ? null : actual;
+            Long expected = rs.getObject("expected_amount", Long.class);
+            Long actual = rs.getObject("actual_amount", Long.class);
+            String status = actual != null ? "SETTLED" : expected == null ? "UNESTIMATED" : "PLANNED";
             return new EventItem(rs.getLong("event_id"), rs.getString("title"),
-                    rs.getObject("event_date", LocalDate.class), rs.getLong("expected_amount"), actualAmount,
-                    actualAmount == null ? "PLANNED" : "SETTLED", rs.getString("category"), rs.getString("start_time"),
-                    rs.getString("google_event_id"));
+                    rs.getObject("event_date", LocalDate.class), expected, actual, status,
+                    rs.getString("category"), rs.getString("start_time"), rs.getString("google_event_id"));
         }, month));
     }
 
@@ -80,12 +80,13 @@ public class HistoryController {
             @JsonInclude(JsonInclude.Include.NON_NULL) String eventCategory,
             @JsonInclude(JsonInclude.Include.NON_NULL) String startTime) {}
 
-    /** A08 한 줄. actualAmount가 null이면 PLANNED, 0원 이상이면 SETTLED. */
+    /** A08 한 줄. 예상 미입력, 예정, 정산 완료 상태를 구분한다. */
     @JsonPropertyOrder({"eventId", "title", "date", "expectedAmount", "actualAmount", "status"})
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    public record EventItem(long eventId, String title, LocalDate date, long expectedAmount,
+    public record EventItem(long eventId, String title, LocalDate date,
+            @Schema(types = {"integer", "null"}, description = "예상 금액 미입력은 null, 0원과 구분") Long expectedAmount,
             @Schema(types = {"integer", "null"}, format = "int64",
-                    description = "미정산(PLANNED)이면 null. 0원도 정산 완료(SETTLED)에 해당합니다.")
+                    description = "미정산(UNESTIMATED, PLANNED)이면 null. 0원도 정산 완료(SETTLED)에 해당합니다.")
             Long actualAmount, String status,
             @JsonInclude(JsonInclude.Include.NON_NULL) String category,
             @JsonInclude(JsonInclude.Include.NON_NULL) String startTime,

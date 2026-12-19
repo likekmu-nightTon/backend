@@ -130,7 +130,7 @@ class EventPreviewControllerTest {
 	@Test
 	void rejectsMissingUnexpectedOrInvalidFields() throws Exception {
 		for (String body : List.of("{}", CREATE.replace("CREATE", "OTHER"), CREATE.replace("약속", "  "),
-				CREATE.replace("약속", "가".repeat(101)), CREATE.replace("120000", "null"),
+				CREATE.replace("약속", "가".repeat(101)), CREATE.replace("}", ",\"category\":\"BAD\"}"),
 				CREATE.replace("CREATE", "UPDATE"), UPDATE.replace("UPDATE", "CREATE"),
 				DELETE.replace("41", "0"), DELETE.replace("41", "\"41\""),
 				DELETE.replace("}", ",\"expectedAmount\":0}"), CREATE.replace("}", ",\"optionCode\":\"CUT_CAFE\"}"))) {

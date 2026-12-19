@@ -71,7 +71,7 @@ class EventSaveIntegrationTest {
 				INSERT INTO monthly_plans (`month`, allowance, part_time, other_income, version)
 				VALUES (?, 400000, 300000, 100000, 1)
 				""", MONTH);
-		for (Category category : Category.values()) {
+		for (Category category : plan.budget().keySet()) {
 			jdbc.update("""
 					INSERT INTO category_budgets (`month`, category, last_amount, priority, budget_amount)
 					VALUES (?, ?, ?, ?, ?)

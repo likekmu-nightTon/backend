@@ -40,8 +40,8 @@ public class PlanController {
     }
 
     @Operation(operationId = "savePlan", tags = "월 예산", summary = "A03 · 월 계획 저장",
-            description = "last, priority, budget은 7개 항목을 모두 입력합니다. 수입, 지난달 지출, 예산은 각각 합계 1조 원까지 허용합니다. "
-                    + "목표가 없으면 goal에 null을 보냅니다. 최초 저장 시 버전은 0입니다.")
+            description = "last, priority, budget은 공통 6개와 CAFE, SOCIAL 중 하나 이상을 같은 구성으로 입력합니다. 수입, 지난달 지출, 예산은 각각 합계 1조 원까지 허용합니다. "
+                    + "최초 저장 시 버전은 0이며 이전 계획의 목표를 이월합니다. goal이 null이면 이월한 목표를 유지합니다.")
     @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = @Content(
             schema = @Schema(ref = "#/components/schemas/PlanSaveRequest"),
             examples = {

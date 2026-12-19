@@ -11,7 +11,7 @@ import java.time.format.DateTimeParseException;
 import static com.example.demo.budget.web.AdjustmentException.Code.*;
 
 /** 미리보기와 확정에서 같은 기준으로 검증하는 일정 정보. */
-record EventDetails(String title, LocalDate date, long expectedAmount) {
+record EventDetails(String title, LocalDate date, Long expectedAmount) {
 
 	static EventDetails from(String month, JsonNode body) {
 		var name = body.path("title");
@@ -22,7 +22,7 @@ record EventDetails(String title, LocalDate date, long expectedAmount) {
 		LocalDate date = readDate(month, body.path("date"));
 		var amount = body.path("expectedAmount");
 		if (amount.isMissingNode() || amount.isNull()) {
-			throw new AdjustmentException(INVALID_FIELD, "예상 금액을 입력해 주세요.", "expectedAmount");
+			return new EventDetails(title, date, null);
 		}
 		if (!amount.isIntegralNumber() || !amount.canConvertToLong() || amount.longValue() < 0) {
 			throw new AdjustmentException(INVALID_AMOUNT, "예상 금액은 0원 이상의 정수로 입력해 주세요.", "expectedAmount");

@@ -36,7 +36,7 @@ public final class SamplePlan {
     /** FOOD, TRANSIT, SUBSCRIPTION, SHOPPING, CAFE, DAILY, HOBBY 순서의 금액. */
     private static Map<Category, Long> amounts(long... values) {
         var map = new EnumMap<Category, Long>(Category.class);
-        Category[] categories = Category.values();
+        Category[] categories = Category.planKeys(true, false).toArray(Category[]::new);
         for (int i = 0; i < categories.length; i++) {
             map.put(categories[i], values[i]);
         }

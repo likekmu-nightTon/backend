@@ -92,8 +92,8 @@ class SettlementSimulatorTest {
 		var snapshot = month(null);
 		var before = calculator.calculate(snapshot);
 		var result = simulator.simulate(snapshot, 41, 90_000);
-		assertThat(result).isEqualTo(new SettlementPreviewResponse(2, 41, UNDER, 120_000, 90_000,
-				30_000, 0L, 30_000, 0, List.of(
+		assertThat(result).isEqualTo(new SettlementPreviewResponse(2, 41, UNDER, 120_000L, 90_000,
+				30_000L, 0L, 30_000, 0, List.of(
 				new Option("ADD_SAVING", "일본 여행 저축에 3만 원 추가", Map.of(), 30_000, 0, 0, new BigDecimal("66.0")),
 				new Option("INCREASE_HOBBY", "취미 예산 3만 원 늘리기", Map.of(HOBBY, 30_000L), 0, 0, 0, RATE),
 				new Option("RESTORE_CAFE", "카페 예산 2만 원 복구", Map.of(CAFE, 20_000L), 0, 0, 10_000, RATE),
@@ -106,8 +106,8 @@ class SettlementSimulatorTest {
 	@Test
 	void overBudgetOffersCombinedCutOrRetainingTheDeficit() {
 		var result = simulator.simulate(month(null), 41, 150_000);
-		assertThat(result).isEqualTo(new SettlementPreviewResponse(2, 41, OVER, 120_000, 150_000,
-				-30_000, 0L, -30_000, 30_000, List.of(
+		assertThat(result).isEqualTo(new SettlementPreviewResponse(2, 41, OVER, 120_000L, 150_000,
+				-30_000L, 0L, -30_000, 30_000, List.of(
 				new Option("CUT_CAFE_FOOD", "카페 2회와 배달 2회 줄이기",
 						Map.of(CAFE, -10_000L, FOOD, -20_000L), 0, 0, 0, RATE),
 				new Option("NONE", "지출만 기록하고 부족액 유지", Map.of(), 0, 0, -30_000, RATE))));

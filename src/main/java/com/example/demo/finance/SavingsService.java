@@ -71,7 +71,7 @@ public class SavingsService {
         YearMonth period = Months.parse(month);
         var now = Months.today();
         return calculator.calculate(snapshot).categories().stream().map(c -> {
-            long budget = c.spent() + c.remaining();
+            long budget = c.budget();
             long last = snapshot.plan().last().get(c.category());
             long projected = c.spent();
             if (period.equals(YearMonth.from(now))) projected = c.spent() * period.lengthOfMonth() / now.getDayOfMonth();
@@ -85,8 +85,9 @@ public class SavingsService {
     SaveResult create(String month, long version, JsonNode body) {
         var goal = FinanceInput.goal(body, null);
         var category = code(body, "category", "category", GoalCategory.class);
-        return fund(month, version, version + 1, FinanceInput.funding(body), false,
-                () -> goals.create(month, version + 1, category, goal, goals.accounts(month).isEmpty()));
+        long id = goals.nextId(month, version + 1);
+        return fund(month, version, id, FinanceInput.funding(body), false,
+                () -> goals.create(month, id, category, goal, goals.accounts(month).isEmpty()));
     }
 
     SaveResult update(String month, long version, long id, JsonNode body) {
@@ -122,7 +123,8 @@ public class SavingsService {
         var changes = new ArrayList<MonthChange>();
         long total = MoneyLimits.add(input.fromSpare(), input.fromPlanned(), "fromPlanned");
         for (var cut : input.cuts()) {
-            var balance = result.categories().stream().filter(c -> c.category() == cut.category()).findFirst().orElseThrow();
+            var balance = result.categories().stream().filter(c -> c.category() == cut.category()).findFirst()
+                    .orElseThrow(() -> new ApiException(INVALID_OPTION, "계획에 있는 항목을 선택해 주세요.", "cuts.category"));
             if (!canCut(snapshot.plan(), balance, cut.amount())) throw new ApiException(INVALID_OPTION, null, "cuts");
             if ((onlyTips || cut.tipId() != null) && options.stream().noneMatch(t -> t.category() == cut.category()
                     && t.tipId().equals(cut.tipId()) && t.amount() == cut.amount())) {

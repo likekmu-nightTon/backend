@@ -39,7 +39,8 @@ public record MonthSnapshot(
 			last = Map.copyOf(last);
 			priority = Map.copyOf(priority);
 			budget = Map.copyOf(budget);
-			if (budget.size() != Category.values().length) {
+			if (!budget.keySet().equals(Category.planKeys(budget.containsKey(Category.CAFE), budget.containsKey(Category.SOCIAL)))
+					|| !budget.keySet().equals(priority.keySet()) || !budget.keySet().equals(last.keySet())) {
 				throw new IllegalArgumentException("월 예산에는 모든 소비 항목이 필요합니다.");
 			}
 		}
@@ -70,10 +71,14 @@ public record MonthSnapshot(
 	public record Expense(long expenseId, LocalDate date, Category category, long amount, String memo) {}
 
 	/** actualAmount가 null이면 예정, 0원을 포함한 금액이 있으면 정산 완료다. */
-	public record Event(long eventId, String title, LocalDate date, long expectedAmount, Long actualAmount,
+	public record Event(long eventId, String title, LocalDate date, Long expectedAmount, Long actualAmount,
 			String category, String startTime, String googleEventId) {
 		public Event(long eventId, String title, LocalDate date, long expectedAmount, Long actualAmount) {
 			this(eventId, title, date, expectedAmount, actualAmount, null, null, null);
+		}
+
+		public long cost() {
+			return actualAmount != null ? actualAmount : expectedAmount == null ? 0L : expectedAmount;
 		}
 	}
 

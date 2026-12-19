@@ -26,7 +26,7 @@ public class SettlementPreviewController {
 	}
 
 	@Operation(operationId = "previewSettlement", tags = "일정 정산", summary = "B07 · 정산 미리보기",
-			description = "예상액과 실제 지출을 비교합니다. 정산을 수정할 때는 직전 정산액과의 차이만 반영합니다. 응답에서 version과 options[].code를 확인하세요. "
+			description = "예상액과 실제 지출을 비교합니다. 예상액이 없으면 UNESTIMATED이며 차액은 null입니다. 정산을 수정할 때는 직전 정산액과의 차이만 반영합니다. 응답에서 version과 options[].code를 확인하세요. "
 					+ "저축 목표가 없으면 ADD_SAVING 선택지는 없고 모든 선택지의 projectedRateAfter는 null입니다.")
 	@io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = @Content(
 			schema = @Schema(ref = "#/components/schemas/SettlementPreviewRequest"),

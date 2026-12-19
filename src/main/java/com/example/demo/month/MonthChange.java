@@ -31,10 +31,18 @@ public sealed interface MonthChange {
     record DeleteExpense(long expenseId) implements MonthChange {}
 
     /** B04: 일정 추가. 새 eventId가 SaveResult.targetId가 된다. */
-    record AddEvent(String title, LocalDate date, long expectedAmount) implements MonthChange {}
+    record AddEvent(String title, LocalDate date, Long expectedAmount) implements MonthChange {
+        public AddEvent(String title, LocalDate date, int expectedAmount) {
+            this(title, date, (long) expectedAmount);
+        }
+    }
 
     /** B05: 일정 제목·날짜·예상액 교체. 없는 ID면 404 NOT_FOUND. */
-    record UpdateEvent(long eventId, String title, LocalDate date, long expectedAmount) implements MonthChange {}
+    record UpdateEvent(long eventId, String title, LocalDate date, Long expectedAmount) implements MonthChange {
+        public UpdateEvent(long eventId, String title, LocalDate date, int expectedAmount) {
+            this(eventId, title, date, (long) expectedAmount);
+        }
+    }
 
     record SaveEventMetadata(Long eventId, EventMetadata metadata) implements MonthChange {}
 
@@ -49,6 +57,8 @@ public sealed interface MonthChange {
 
     /** 선택지의 savingDelta: 이번 달 저축 계획액(monthlySaving)을 delta만큼 더한다. 목표가 없으면 409 INVALID_OPTION. */
     record ChangeMonthlySaving(long delta) implements MonthChange {}
+
+    record DepositSurplus(long goalId, long amount) implements MonthChange {}
 
     /**
      * B04·B05: 일정 때문에 줄인 예산을 기록한다 (같은 일정·항목이면 누적).

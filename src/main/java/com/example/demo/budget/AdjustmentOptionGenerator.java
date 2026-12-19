@@ -36,7 +36,7 @@ public final class AdjustmentOptionGenerator {
 			options.add(new Option("USE_AVAILABLE", "여유 금액 " + won(excess) + " 사용",
 					Map.of(target.category(), increase), 0, 0, summary.available(), summary.projectedRate()));
 		}
-		return new Warning(target.category(), target.spent() + target.remaining(), target.spent(),
+		return new Warning(target.category(), target.budget(), target.spent(),
 				excess, summary.available(), options);
 	}
 
@@ -66,6 +66,7 @@ public final class AdjustmentOptionGenerator {
 			case SUBSCRIPTION -> "구독비";
 			case SHOPPING -> "쇼핑";
 			case CAFE -> "카페";
+			case SOCIAL -> "약속·행사";
 			case DAILY -> "생필품";
 			case HOBBY -> "취미";
 		};

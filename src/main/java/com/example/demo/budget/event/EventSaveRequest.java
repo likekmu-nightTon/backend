@@ -7,7 +7,7 @@ import java.time.LocalDate;
 
 import static com.example.demo.budget.web.AdjustmentException.Code.INVALID_FIELD;
 
-public record EventSaveRequest(String title, LocalDate date, long expectedAmount, String optionCode,
+public record EventSaveRequest(String title, LocalDate date, Long expectedAmount, String optionCode,
 		EventMetadata metadata) {
 	public EventSaveRequest(String title, LocalDate date, long expectedAmount, String optionCode) {
 		this(title, date, expectedAmount, optionCode, null);
@@ -20,7 +20,7 @@ public record EventSaveRequest(String title, LocalDate date, long expectedAmount
 			throw new AdjustmentException(INVALID_FIELD, "일정에 적용할 선택지를 입력해 주세요.", "optionCode");
 		}
 		var metadata = EventMetadata.from(body);
-		if (body.size() != 4 + metadata.size()) {
+		if (body.size() != 3 + metadata.size() + (metadata.omittedEstimate() ? 0 : 1)) {
 			throw new AdjustmentException(INVALID_FIELD, "지원하는 일정 필드만 보내 주세요.", null);
 		}
 		return new EventSaveRequest(details.title(), details.date(), details.expectedAmount(), code.asString(), metadata);

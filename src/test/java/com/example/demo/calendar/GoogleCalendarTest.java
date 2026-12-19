@@ -46,7 +46,7 @@ class GoogleCalendarTest {
                 ],"nextPageToken":"more"}
                 """;
         var store = mock(MonthStore.class);
-        var event = new MonthSnapshot.Event(10, "약속", LocalDate.of(2024, 2, 1), 10000,
+        var event = new MonthSnapshot.Event(10, "약속", LocalDate.of(2024, 2, 1), 10000L,
                 null, "SOCIAL", "00:00", "timed");
         when(store.loadMonth("2024-02")).thenReturn(new MonthSnapshot(3, null, List.of(), List.of(event), List.of()));
         var controller = new CalendarController(client, store);
