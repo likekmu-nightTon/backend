@@ -43,12 +43,28 @@ class PlanExpenseOpenApiTest extends DbTest {
 		document = mapper.readTree(response.getContentAsByteArray());
 	}
 
+	@Test
+	void emptyHomeAllowsNullReferencesWithoutChangingTheSamplePlan() throws Exception {
+		var home = read("/home");
+		assertThat(home.path("plan").isNull()).isTrue();
+		assertThat(home.path("summary").isNull()).isTrue();
+		assertNullableReference("HomeResponse", "plan", "PlanView");
+		assertNullableReference("HomeResponse", "summary", "Summary");
+		assertNullableReference("PlanView", "goal", "GoalView");
+
+		assertThat(operation("/sample", "get").at("/responses/200/content/application~1json/schema/$ref").asString())
+				.isEqualTo("#/components/schemas/PlanView");
+		assertThat(read("/sample").path("goal").isObject()).isTrue();
+	}
+
 	@ParameterizedTest
 	@ValueSource(strings = {"목표 있음", "목표 없음"})
 	void homeSummaryMatchesNullableGoalMetrics(String example) throws Exception {
 		var plan = body("/plan", "put").path("examples").path(example).path("value");
 		send(put(BASE + "/plan", MONTH), 0, plan, 200);
-		var summary = read("/home").path("summary");
+		var home = read("/home");
+		assertThat(home.at("/plan/goal")).isEqualTo(plan.path("goal"));
+		var summary = home.path("summary");
 		if (example.equals("목표 없음")) {
 			for (var field : List.of("daysLeft", "currentRate", "projectedRate")) {
 				assertThat(summary.path(field).isNull()).as(field).isTrue();
@@ -61,6 +77,41 @@ class PlanExpenseOpenApiTest extends DbTest {
 		assertNullableType("Summary", "daysLeft", "integer");
 		assertNullableType("Summary", "currentRate", "number");
 		assertNullableType("Summary", "projectedRate", "number");
+	}
+
+	@Test
+	void historyDistinguishesPlannedEventsFromZeroWonSettlements() throws Exception {
+		var plan = body("/plan", "put").at("/examples/목표 없음/value");
+		send(put(BASE + "/plan", MONTH), 0, plan, 200);
+		send(post(BASE + "/expenses", MONTH), 1, body("/expenses", "post").path("example"), 201);
+		var event = send(post(BASE + "/events", MONTH), 2, body("/events", "post").path("example"), 201);
+
+		var planned = read("/events").at("/items/0");
+		assertThat(planned.path("status").asString()).isEqualTo("PLANNED");
+		assertThat(planned.path("actualAmount").isNull()).isTrue();
+		var expenses = read("/expenses").path("items");
+		assertThat(expenses).hasSize(1);
+		assertThat(expenses.at("/0/kind").asString()).isEqualTo("EXPENSE");
+		assertThat(expenses.at("/0/category").asString()).isEqualTo("CAFE");
+
+		var zero = mapper.createObjectNode().put("actualAmount", 0).put("optionCode", "NONE");
+		send(put(BASE + "/events/{id}/settlement", MONTH, event.path("eventId").asLong()),
+				event.path("version").asLong(), zero, 200);
+		var settled = read("/events").at("/items/0");
+		assertThat(settled.path("status").asString()).isEqualTo("SETTLED");
+		assertThat(settled.path("actualAmount").isIntegralNumber()).isTrue();
+		assertThat(settled.path("actualAmount").asLong()).isZero();
+		var entry = read("/expenses").at("/items/0");
+		assertThat(entry.path("kind").asString()).isEqualTo("EVENT");
+		assertThat(entry.path("category").isNull()).isTrue();
+		assertNullableType("HistoryItem", "category", "string");
+		assertNullableType("EventItem", "actualAmount", "integer");
+
+		for (var request : List.of("SettlementPreviewRequest", "SettlementRequest")) {
+			var schema = document.at("/components/schemas/" + request);
+			assertThat(strings(schema.path("required"))).contains("actualAmount");
+			assertThat(schema.at("/properties/actualAmount/type").asString()).isEqualTo("integer");
+		}
 	}
 
 	@Test
@@ -148,6 +199,17 @@ class PlanExpenseOpenApiTest extends DbTest {
 		assertThat(body(path, method).at("/schema/$ref").asString()).isEqualTo("#/components/schemas/" + schema);
 		assertThat(operation.path("parameters")).anyMatch(p -> "X-Plan-Version".equals(p.path("name").asString())
 				&& "header".equals(p.path("in").asString()) && p.path("required").asBoolean());
+	}
+
+	private void assertNullableReference(String model, String field, String target) {
+		var property = document.at("/components/schemas/" + model + "/properties/" + field);
+		assertThat(property.propertyNames()).doesNotContain("$ref", "allOf", "type");
+		assertThat(property.path("oneOf")).as("%s.%s", model, field).hasSize(2)
+				.anyMatch(item -> ("#/components/schemas/" + target).equals(item.path("$ref").asString("")))
+				.anyMatch(item -> "null".equals(item.path("type").asString("")));
+		var referenced = document.at("/components/schemas/" + target);
+		assertThat(referenced.path("type").asString()).isEqualTo("object");
+		assertThat(referenced.path("properties")).isNotEmpty();
 	}
 
 	private void assertNullableType(String model, String field, String type) {

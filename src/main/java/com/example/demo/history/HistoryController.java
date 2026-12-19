@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * A04 GET /expenses: 일반 지출 + 정산한 일정을 날짜 내림차순으로 (명세서 5절, 13절 SQL).
@@ -72,11 +73,15 @@ public class HistoryController {
     /** A04 한 줄. EXPENSE는 A06·A07로, EVENT는 B07·B08로 편집한다. 일정의 category는 null. */
     @JsonPropertyOrder({"kind", "id", "date", "amount", "category", "memo"})
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    public record HistoryItem(String kind, long id, LocalDate date, long amount, String category, String memo) {}
+    public record HistoryItem(String kind, long id, LocalDate date, long amount,
+            @Schema(types = {"string", "null"}, description = "일반 지출의 카테고리. 정산한 일정(kind=EVENT)이면 null")
+            String category, String memo) {}
 
     /** A08 한 줄. actualAmount가 null이면 PLANNED, 0원 이상이면 SETTLED. */
     @JsonPropertyOrder({"eventId", "title", "date", "expectedAmount", "actualAmount", "status"})
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    public record EventItem(long eventId, String title, LocalDate date, long expectedAmount, Long actualAmount,
-            String status) {}
+    public record EventItem(long eventId, String title, LocalDate date, long expectedAmount,
+            @Schema(types = {"integer", "null"}, format = "int64",
+                    description = "미정산(PLANNED)이면 null. 0원도 정산 완료(SETTLED)에 해당합니다.")
+            Long actualAmount, String status) {}
 }

@@ -4,12 +4,15 @@ import java.time.LocalDate;
 import java.util.EnumMap;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import com.example.demo.budget.Category;
 import com.example.demo.budget.MonthSnapshot.Goal;
 import com.example.demo.budget.MonthSnapshot.Plan;
 import com.example.demo.budget.MonthSnapshot.Priority;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * 응답 JSON의 plan 객체 (A01의 plan, A02 응답). 명세서 4절 예시와 같은 순서로 내보낸다.
@@ -22,7 +25,8 @@ public record PlanView(
         Map<Category, Long> last,
         Map<Category, Priority> priority,
         Map<Category, Long> budget,
-        GoalView goal) {
+        @Schema(description = "저축 목표가 없으면 null")
+        @Nullable GoalView goal) {
 
     @JsonPropertyOrder({"allowance", "partTime", "other"})
     public record IncomeView(long allowance, long partTime, long other) {}
