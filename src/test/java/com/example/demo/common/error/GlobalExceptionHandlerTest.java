@@ -22,8 +22,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.example.demo.domain.Category;
-
 /**
  * 명세서 8절 오류 표와 #10 완료 기준을 DB 없이 확인한다.
  * 테스트 전용 컨트롤러(ProbeController)로 일부러 오류를 일으켜 응답 모양을 본다.
@@ -34,6 +32,9 @@ class GlobalExceptionHandlerTest {
 
     @Autowired
     MockMvc mvc;
+
+    /** 테스트 전용 코드 목록. 실제 항목 코드 enum은 파트너의 budget.Category를 쓴다. */
+    enum Category { CAFE }
 
     record ExpenseBody(String date, Long amount, Category category) {
     }

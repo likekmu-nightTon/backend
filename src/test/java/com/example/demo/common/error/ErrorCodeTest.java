@@ -7,10 +7,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
-import com.example.demo.domain.Category;
-import com.example.demo.domain.Priority;
-
-/** 명세서 8절 표(HTTP, code)와 4절의 코드 목록이 enum과 똑같은지 확인한다. */
+/** 명세서 8절 표(HTTP, code)가 ErrorCode enum과 똑같은지 확인한다. */
 class ErrorCodeTest {
 
     @Test
@@ -32,13 +29,5 @@ class ErrorCodeTest {
             actual.put(code.name(), code.status().value());
         }
         assertThat(actual).containsExactlyEntriesOf(spec);
-    }
-
-    @Test
-    void 항목_코드_7개와_우선순위_4개가_명세서와_같다() {
-        assertThat(Category.values()).extracting(Enum::name)
-                .containsExactly("FOOD", "TRANSIT", "SUBSCRIPTION", "SHOPPING", "CAFE", "DAILY", "HOBBY");
-        assertThat(Priority.values()).extracting(Enum::name)
-                .containsExactly("ESSENTIAL", "KEEP", "REDUCE", "INCREASE");
     }
 }
