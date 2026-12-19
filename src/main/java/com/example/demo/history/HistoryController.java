@@ -1,0 +1,82 @@
+package com.example.demo.history;
+
+import java.time.LocalDate;
+import java.util.List;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+
+/**
+ * A04 GET /expenses: 일반 지출 + 정산한 일정을 날짜 내림차순으로 (명세서 5절, 13절 SQL).
+ * A08 GET /events: 예정·정산 완료 일정을 날짜 오름차순으로 (명세서 6절).
+ * 계획이 없는 달도 오류 없이 {"items":[]}를 돌려준다.
+ */
+@RestController
+public class HistoryController {
+
+    /** 명세서 13절 "A04 통합 지출 내역 조회 예시" 그대로. 정산 전 일정은 빼고, 0원 정산은 넣는다. */
+    private static final String EXPENSE_HISTORY_SQL = """
+            SELECT 'EXPENSE' AS kind, expense_id AS id, spent_on AS `date`,
+                   amount, category, memo
+            FROM expenses
+            WHERE `month` = ?
+            UNION ALL
+            SELECT 'EVENT' AS kind, event_id AS id, event_date AS `date`,
+                   actual_amount AS amount, NULL AS category, title AS memo
+            FROM events
+            WHERE `month` = ? AND actual_amount IS NOT NULL
+            ORDER BY `date` DESC, kind ASC, id DESC
+            """;
+
+    private static final String EVENTS_SQL = """
+            SELECT event_id, title, event_date, expected_amount, actual_amount
+            FROM events
+            WHERE `month` = ?
+            ORDER BY event_date, event_id
+            """;
+
+    private final JdbcTemplate jdbc;
+
+    public HistoryController(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @GetMapping("/api/v1/months/{month}/expenses")
+    public Items<HistoryItem> expenses(@PathVariable String month) {
+        return new Items<>(jdbc.query(EXPENSE_HISTORY_SQL,
+                (rs, i) -> new HistoryItem(rs.getString("kind"), rs.getLong("id"),
+                        rs.getObject("date", LocalDate.class), rs.getLong("amount"),
+                        rs.getString("category"), rs.getString("memo")),
+                month, month));
+    }
+
+    @GetMapping("/api/v1/months/{month}/events")
+    public Items<EventItem> events(@PathVariable String month) {
+        return new Items<>(jdbc.query(EVENTS_SQL, (rs, i) -> {
+            long actual = rs.getLong("actual_amount");
+            Long actualAmount = rs.wasNull() ? null : actual;
+            return new EventItem(rs.getLong("event_id"), rs.getString("title"),
+                    rs.getObject("event_date", LocalDate.class), rs.getLong("expected_amount"), actualAmount,
+                    actualAmount == null ? "PLANNED" : "SETTLED");
+        }, month));
+    }
+
+    /** {"items": [...]} */
+    public record Items<T>(List<T> items) {}
+
+    /** A04 한 줄. EXPENSE는 A06·A07로, EVENT는 B07·B08로 편집한다. 일정의 category는 null. */
+    @JsonPropertyOrder({"kind", "id", "date", "amount", "category", "memo"})
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record HistoryItem(String kind, long id, LocalDate date, long amount, String category, String memo) {}
+
+    /** A08 한 줄. actualAmount가 null이면 PLANNED, 0원 이상이면 SETTLED. */
+    @JsonPropertyOrder({"eventId", "title", "date", "expectedAmount", "actualAmount", "status"})
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record EventItem(long eventId, String title, LocalDate date, long expectedAmount, Long actualAmount,
+            String status) {}
+}
