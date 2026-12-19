@@ -44,5 +44,11 @@ public record MonthlyCalculation(Summary summary, List<CategoryBalance> categori
 		public Option {
 			budgetDelta = Map.copyOf(budgetDelta);
 		}
+
+		@com.fasterxml.jackson.annotation.JsonProperty
+		@Schema(description = "여러 항목의 예산 감액 합계. 이동받는 항목의 증액은 제외합니다.")
+		public long totalCutAmount() {
+			return -budgetDelta.values().stream().filter(v -> v < 0).mapToLong(Long::longValue).sum();
+		}
 	}
 }
