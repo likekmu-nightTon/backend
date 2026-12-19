@@ -73,4 +73,18 @@ public final class BudgetExamples {
 			  ]
 			}
 			""";
+	public static final String SETTLEMENT_WITHOUT_GOAL = """
+			{
+			  "version":4,"eventId":41,"status":"UNDER","expectedAmount":120000,"actualAmount":90000,
+			  "difference":30000,"availableBefore":0,"availableBeforeAdjustment":30000,"shortfall":0,
+			  "options":[
+			    {"code":"INCREASE_HOBBY","label":"취미 예산 3만 원 늘리기","budgetDelta":{"HOBBY":30000},
+			     "savingDelta":0,"expectedDelta":0,"availableAfter":0,"projectedRateAfter":null},
+			    {"code":"RESTORE_CAFE","label":"카페 예산 2만 원 복구","budgetDelta":{"CAFE":20000},
+			     "savingDelta":0,"expectedDelta":0,"availableAfter":10000,"projectedRateAfter":null},
+			    {"code":"NONE","label":"여유 금액으로 유지","budgetDelta":{},
+			     "savingDelta":0,"expectedDelta":0,"availableAfter":30000,"projectedRateAfter":null}
+			  ]
+			}
+			""";
 }
