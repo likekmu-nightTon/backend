@@ -21,12 +21,11 @@ final class AdjustmentOptionGenerator {
 		var options = new ArrayList<Option>();
 		for (var source : categories) {
 			Category category = source.category();
-			if (category == target.category() || plan.priority().get(category) != Priority.REDUCE
-					|| source.remaining() < excess) {
+			if (category == target.category() || !canCut(plan, source, excess)) {
 				continue;
 			}
 			// 초과분은 이미 생활비에 포함됐다. 다른 항목에서 옮기면 그만큼 여유 금액이 회복된다.
-			options.add(new Option("CUT_" + category.name(), cutLabel(category, excess),
+			options.add(new Option("CUT_" + category.name(), cutLabel(category, excess, "커피"),
 					Map.of(category, -excess, target.category(), excess), 0, 0,
 					Math.addExact(summary.available(), excess), summary.projectedRate()));
 		}
@@ -40,12 +39,16 @@ final class AdjustmentOptionGenerator {
 				excess, summary.available(), options);
 	}
 
-	private static String cutLabel(Category category, long amount) {
+	static boolean canCut(Plan plan, CategoryBalance source, long amount) {
+		return plan.priority().get(source.category()) == Priority.REDUCE && source.remaining() >= amount;
+	}
+
+	static String cutLabel(Category category, long amount, String cafeLabel) {
 		if (category == Category.FOOD && amount % 10_000 == 0) {
 			return "배달 " + amount / 10_000 + "회 줄이기";
 		}
 		if (category == Category.CAFE && amount % 5_000 == 0) {
-			return "커피 " + amount / 5_000 + "회 줄이기";
+			return cafeLabel + " " + amount / 5_000 + "회 줄이기";
 		}
 		String name = switch (category) {
 			case FOOD -> "식비";
@@ -59,7 +62,10 @@ final class AdjustmentOptionGenerator {
 		return name + " 예산 " + won(amount) + " 줄이기";
 	}
 
-	private static String won(long amount) {
+	static String won(long amount) {
+		if (amount == 0) {
+			return "0원";
+		}
 		return amount % 10_000 == 0
 				? String.format(Locale.KOREA, "%,d만 원", amount / 10_000)
 				: String.format(Locale.KOREA, "%,d원", amount);
