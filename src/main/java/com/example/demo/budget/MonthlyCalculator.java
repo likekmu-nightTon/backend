@@ -5,7 +5,6 @@ import com.example.demo.budget.MonthSnapshot.Goal;
 import com.example.demo.budget.MonthSnapshot.Plan;
 import com.example.demo.budget.MonthlyCalculation.CategoryBalance;
 import com.example.demo.budget.MonthlyCalculation.Summary;
-import com.example.demo.budget.MonthlyCalculation.Warning;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -46,8 +45,7 @@ public class MonthlyCalculator {
 		// 모든 초과 항목에는 월 전체 비용을 반영한 동일한 여유 금액을 표시한다.
 		var warnings = categories.stream()
 				.filter(item -> item.remaining() < 0)
-				.map(item -> new Warning(item.category(), plan.budget().get(item.category()),
-						item.spent(), Math.negateExact(item.remaining()), summary.available(), List.of()))
+				.map(item -> AdjustmentOptionGenerator.warningFor(item, plan, categories, summary))
 				.toList();
 		return new MonthlyCalculation(summary, categories, warnings);
 	}
@@ -102,7 +100,7 @@ public class MonthlyCalculator {
 				goal == null ? null : rate(goal, monthlySaving));
 	}
 
-	private static BigDecimal rate(Goal goal, long additionalSaving) {
+	static BigDecimal rate(Goal goal, long additionalSaving) {
 		return BigDecimal.valueOf(goal.savedAmount())
 				.add(BigDecimal.valueOf(additionalSaving))
 				.movePointRight(2)
