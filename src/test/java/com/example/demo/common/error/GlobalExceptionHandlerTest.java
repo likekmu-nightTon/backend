@@ -26,7 +26,9 @@ import org.springframework.web.bind.annotation.RestController;
  * 명세서 8절 오류 표와 #10 완료 기준을 DB 없이 확인한다.
  * 테스트 전용 컨트롤러(ProbeController)로 일부러 오류를 일으켜 응답 모양을 본다.
  */
-@WebMvcTest
+// controllers를 지정해 테스트용 컨트롤러만 띄운다 (다른 컨트롤러의 서비스가 없어도 실행되도록).
+// 전역 예외 처리기와 month 검사기는 @WebMvcTest가 자동으로 함께 띄운다.
+@WebMvcTest(controllers = GlobalExceptionHandlerTest.ProbeController.class)
 @Import(GlobalExceptionHandlerTest.ProbeController.class)
 class GlobalExceptionHandlerTest {
 
