@@ -2,6 +2,7 @@ package com.example.demo.home;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
@@ -16,6 +17,7 @@ import com.example.demo.month.MonthStore;
 import com.example.demo.plan.PlanView;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * A01 GET /home: 월 계획, 실제 지출, 여유 금액, 목표 달성률, 초과 경고를 한 번에 돌려준다.
@@ -43,6 +45,10 @@ public class HomeController {
 
     @JsonPropertyOrder({"version", "plan", "summary", "categories", "warnings"})
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    public record HomeResponse(long version, PlanView plan, Summary summary,
+    public record HomeResponse(long version,
+            @Schema(description = "월 계획을 저장하기 전에는 null")
+            @Nullable PlanView plan,
+            @Schema(description = "월 계획을 저장하기 전에는 null")
+            @Nullable Summary summary,
             List<CategoryBalance> categories, List<Warning> warnings) {}
 }
