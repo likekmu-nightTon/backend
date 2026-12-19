@@ -4,6 +4,8 @@ import com.example.demo.budget.MonthSnapshot;
 import com.example.demo.budget.MonthSnapshot.Event;
 import com.example.demo.budget.MonthlyCalculator;
 import com.example.demo.budget.web.AdjustmentException;
+import com.example.demo.common.error.ApiException;
+import com.example.demo.common.error.ErrorCode;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -50,6 +52,12 @@ class SettlementSimulator {
 					canSuggestCuts ? shortfall : 0);
 			return new SettlementPreviewResponse(snapshot.version(), eventId, status, event.expectedAmount(),
 					actualAmount, difference, before, available, shortfall, options);
+		} catch (ApiException e) {
+			// 미정산 일정의 예상액을 더할 때 한도를 넘어도 정산 화면에서 수정할 필드는 actualAmount다.
+			if (e.errorCode() == ErrorCode.INVALID_AMOUNT && "expectedAmount".equals(e.field())) {
+				throw new ApiException(ErrorCode.INVALID_AMOUNT, e.getMessage(), "actualAmount");
+			}
+			throw e;
 		} catch (ArithmeticException overflow) {
 			throw new AdjustmentException(INVALID_AMOUNT, "월별 계산이 가능한 금액을 초과했습니다.", "actualAmount");
 		}

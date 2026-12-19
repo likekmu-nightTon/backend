@@ -11,10 +11,13 @@ import com.example.demo.month.MonthChange.*;
 import com.example.demo.month.MonthStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.LocalDate;
@@ -112,16 +115,73 @@ class BudgetMonthStoreIntegrationTest extends DbTest {
 	@Test
 	void previewAndSettlementRejectExcessTotalWithoutWriting() throws Exception {
 		store.saveMonth(MONTH, 2, List.of(new AddExpense(LocalDate.of(2026, 12, 19), CAFE, 1_000, "")));
+		assertSettlementOverflow();
+	}
+
+	@ParameterizedTest
+	@ValueSource(ints = {15, 27})
+	void settlementLimitIsIndependentOfEventDate(int day) throws Exception {
+		store.saveMonth(MONTH, 2, List.of(
+				new UpdateEvent(eventId, "정산 대상", LocalDate.of(2026, 12, day), 10_000),
+				new AddEvent("미정산", LocalDate.of(2026, 12, 24), 1)));
+		assertSettlementOverflow();
+
+		// 미정산 일정 1원을 포함해 정확히 1조 원이면 미리보기와 확정 모두 허용한다.
 		var before = store.loadMonth(MONTH);
 		var path = BASE + "/events/{id}/settlement";
-		mvc.perform(post(path + "/preview", eventId).header("X-Plan-Version", 3)
-						.contentType(MediaType.APPLICATION_JSON).content("{\"actualAmount\":" + MoneyLimits.MAX_WON + "}"))
-				.andExpect(status().is(422)).andExpect(jsonPath("$.code").value("INVALID_AMOUNT"))
-				.andExpect(jsonPath("$.field").value("actualAmount"));
-		mvc.perform(put(path, eventId).header("X-Plan-Version", 3).contentType(MediaType.APPLICATION_JSON)
-						.content("{\"actualAmount\":" + MoneyLimits.MAX_WON + ",\"optionCode\":\"NONE\"}"))
-				.andExpect(status().is(422)).andExpect(jsonPath("$.code").value("INVALID_AMOUNT"));
+		long actual = MoneyLimits.MAX_WON - 1;
+		mvc.perform(post(path + "/preview", eventId).header("X-Plan-Version", before.version())
+						.contentType(MediaType.APPLICATION_JSON).content("{\"actualAmount\":" + actual + "}"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.actualAmount").value(actual));
 		assertThat(store.loadMonth(MONTH)).isEqualTo(before);
+		mvc.perform(put(path, eventId).header("X-Plan-Version", before.version()).contentType(MediaType.APPLICATION_JSON)
+						.content("{\"actualAmount\":" + actual + ",\"optionCode\":\"NONE\"}"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.version").value(before.version() + 1))
+				.andExpect(jsonPath("$.actualAmount").value(actual));
+		mvc.perform(get(BASE + "/home")).andExpect(status().isOk())
+				.andExpect(jsonPath("$.summary.eventCost").value(MoneyLimits.MAX_WON))
+				.andExpect(jsonPath("$.summary.actualSpent").value(actual));
+	}
+
+	@Test
+	void eventPreviewCreateAndUpdateKeepExpectedAmountOnOverflow() throws Exception {
+		store.saveMonth(MONTH, 2, List.of(new AddEvent("미정산", LocalDate.of(2026, 12, 25), 1)));
+		var preview = """
+				{"action":"CREATE","title":"약속","date":"2026-12-24","expectedAmount":%d}
+				""".formatted(MoneyLimits.MAX_WON);
+		var save = """
+				{"title":"약속","date":"2026-12-24","expectedAmount":%d,"optionCode":"NONE"}
+				""".formatted(MoneyLimits.MAX_WON);
+		assertAmountOverflow("expectedAmount", post(BASE + "/events/preview").content(preview),
+				post(BASE + "/events").content(save), put(BASE + "/events/{id}", eventId).content(save));
+	}
+
+	@Test
+	void expenseCreateAndUpdateKeepAmountOnOverflowWithASettlement() throws Exception {
+		var expenseId = store.saveMonth(MONTH, 2, List.of(
+				new AddExpense(LocalDate.of(2026, 12, 19), CAFE, 1, ""), new SettleEvent(eventId, 1))).targetId();
+		var body = """
+				{"date":"2026-12-19","category":"FOOD","amount":%d}
+				""".formatted(MoneyLimits.MAX_WON);
+		assertAmountOverflow("amount", post(BASE + "/expenses").content(body),
+				put(BASE + "/expenses/{id}", expenseId).content(body));
+	}
+
+	private void assertSettlementOverflow() throws Exception {
+		var path = BASE + "/events/{id}/settlement";
+		var preview = post(path + "/preview", eventId).content("{\"actualAmount\":" + MoneyLimits.MAX_WON + "}");
+		var confirm = put(path, eventId).content("{\"actualAmount\":" + MoneyLimits.MAX_WON + ",\"optionCode\":\"NONE\"}");
+		assertAmountOverflow("actualAmount", preview, confirm);
+	}
+
+	private void assertAmountOverflow(String field, MockHttpServletRequestBuilder... requests) throws Exception {
+		var before = store.loadMonth(MONTH);
+		for (var request : requests) {
+			mvc.perform(request.header("X-Plan-Version", before.version()).contentType(MediaType.APPLICATION_JSON))
+					.andExpect(status().is(422)).andExpect(jsonPath("$.code").value("INVALID_AMOUNT"))
+					.andExpect(jsonPath("$.field").value(field));
+			assertThat(store.loadMonth(MONTH)).isEqualTo(before);
+		}
 	}
 
 	@Test
