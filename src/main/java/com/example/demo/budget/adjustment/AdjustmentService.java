@@ -65,10 +65,27 @@ public class AdjustmentService {
 			changes.add(new ChangeBudget(source.category(), -amount));
 		}
 		// 초과 지출은 이미 여유 금액에서 빠졌으므로 실제 절감분만 복구한다.
-		if (total != warning.excess() || (cuts < total && warning.available() + cuts < 0)) throw invalidSplit();
-		changes.add(new ChangeBudget(request.category(), AdjustmentOptionGenerator.targetIncrease(snapshot.plan(), warning.category(), total)));
+		long surplus = total - warning.excess();
+		var destination = request.leftover();
+		if (surplus < 0 || (surplus > 0) != (destination != null)) throw invalidSplit();
+		if (cuts < total && (surplus > 0 || warning.available() + cuts < 0)) throw invalidSplit();
+		if (surplus > 0) {
+			switch (destination.type()) {
+				case GOAL -> changes.add(new MonthChange.DepositSurplus(destination.goalId(), surplus));
+				case CATEGORY -> {
+					var target = destination.category();
+					if (!snapshot.plan().budget().containsKey(target) || request.allocations().containsKey("CUT_" + target)) {
+						throw invalidSplit();
+					}
+					changes.add(new ChangeBudget(target, surplus));
+				}
+				case AVAILABLE -> { /* 감액한 잔액을 월 여유 금액으로 유지한다. */ }
+			}
+		}
+		changes.add(new ChangeBudget(request.category(), AdjustmentOptionGenerator.targetIncrease(snapshot.plan(), warning.category(), warning.excess())));
 		var saved = store.saveMonth(month, snapshot.version(), changes);
-		return new AdjustmentResponse(saved.version());
+		return surplus == 0 ? new AdjustmentResponse(saved.version())
+				: new AdjustmentResponse(saved.version(), warning.excess(), surplus, destination);
 	}
 
 	private static AdjustmentException invalidSplit() {

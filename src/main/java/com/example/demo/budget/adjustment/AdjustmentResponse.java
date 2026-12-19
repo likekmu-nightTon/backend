@@ -1,3 +1,11 @@
 package com.example.demo.budget.adjustment;
 
-public record AdjustmentResponse(long version) {}
+import com.fasterxml.jackson.annotation.JsonInclude;
+
+@JsonInclude(JsonInclude.Include.NON_NULL)
+public record AdjustmentResponse(long version, Long recoveredAmount, Long leftoverAmount,
+		AdjustmentRequest.Leftover leftover) {
+	public AdjustmentResponse(long version) {
+		this(version, null, null, null);
+	}
+}

@@ -25,7 +25,7 @@ public class AdjustmentController {
 	}
 
 	@Operation(operationId = "applyAdjustment", tags = "월 예산", summary = "B02 · 초과 지출 예산 조정",
-			description = "category와 함께 단일 optionCode 또는 allocations 배열을 보냅니다. 각 배분은 optionCode와 amount를 포함하고 합계는 초과액과 같아야 합니다.")
+			description = "category와 함께 단일 optionCode 또는 allocations 배열을 보냅니다. 각 배분은 optionCode와 amount를 포함하고 합계가 초과액보다 크면 leftover로 남은 금액의 사용처를 지정합니다.")
 	@io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = @Content(
 			schema = @Schema(ref = "#/components/schemas/AdjustmentRequest"),
 			examples = @ExampleObject(value = "{\"category\":\"CAFE\",\"optionCode\":\"CUT_FOOD\"}")))
