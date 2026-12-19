@@ -40,6 +40,9 @@ class EventSaveIntegrationTest {
 	private SettlementPreviewService settlements;
 
 	@Autowired
+	private SettlementService settlementService;
+
+	@Autowired
 	private MonthSnapshotReader reader;
 
 	@Autowired
@@ -255,6 +258,102 @@ class EventSaveIntegrationTest {
 		assertThatThrownBy(() -> service.delete(MONTH, 2, id))
 				.isInstanceOfSatisfying(AdjustmentException.class, e -> assertThat(e.code).isEqualTo(STALE_VERSION));
 		assertThat(reader.loadMonth(MONTH)).isEqualTo(after);
+	}
+
+	@Test
+	void settlesOneEventAndAddsSavingToThePlanOnlyOnce() {
+		long id = createWithCafeCut();
+		var request = new SettlementRequest(90_000, "ADD_SAVING");
+		var response = settlementService.settle(MONTH, 2, id, request);
+		assertThat(response).isEqualTo(new SettlementResponse(3, id, "SETTLED", 90_000));
+		var after = reader.loadMonth(MONTH);
+		assertThat(after.version()).isEqualTo(3);
+		assertThat(after.events()).containsExactly(new Event(id, "약속", DATE, 120_000, 90_000L));
+		assertThat(after.expenses()).isEmpty();
+		assertThat(after.plan().goal().monthlySaving()).isEqualTo(130_000);
+		assertThat(after.plan().goal().savedAmount()).isEqualTo(200_000);
+		var summary = calculator.calculate(after).summary();
+		assertThat(summary.eventCost()).isEqualTo(90_000);
+		assertThat(summary.actualSpent()).isEqualTo(90_000);
+		assertThat(summary.available()).isZero();
+		assertThat(summary.currentRate()).isEqualByComparingTo("40");
+		assertThat(summary.projectedRate()).isEqualByComparingTo("66");
+
+		assertThatThrownBy(() -> settlementService.settle(MONTH, 2, id, request))
+				.isInstanceOfSatisfying(AdjustmentException.class, e -> assertThat(e.code).isEqualTo(STALE_VERSION));
+		assertThat(reader.loadMonth(MONTH)).isEqualTo(after);
+	}
+
+	@Test
+	void resettlementReplacesTheActualAmountAndKeepsPreviousAllocations() {
+		long id = createWithCafeCut();
+		settlementService.settle(MONTH, 2, id, new SettlementRequest(90_000, "ADD_SAVING"));
+		var first = reader.loadMonth(MONTH);
+		settlementService.settle(MONTH, 3, id, new SettlementRequest(90_000, "NONE"));
+		assertThat(reader.loadMonth(MONTH)).isEqualTo(new MonthSnapshot(4, first.plan(), first.expenses(),
+				first.events(), first.eventCuts()));
+
+		settlementService.settle(MONTH, 4, id, new SettlementRequest(100_000, "NONE"));
+		var after = reader.loadMonth(MONTH);
+		assertThat(after.events()).containsExactly(new Event(id, "약속", DATE, 120_000, 100_000L));
+		assertThat(after.expenses()).isEmpty();
+		assertThat(after.plan()).isEqualTo(first.plan());
+		assertThat(calculator.calculate(after).summary().available()).isEqualTo(-10_000);
+
+		// 3만 원 줄였지만 기존 부족액 1만 원을 제외한 2만 원만 추가 배분한다.
+		settlementService.settle(MONTH, 5, id, new SettlementRequest(70_000, "INCREASE_HOBBY"));
+		var reduced = reader.loadMonth(MONTH);
+		assertThat(reduced.plan().budget()).containsEntry(Category.HOBBY, 80_000L);
+		assertThat(reduced.plan().goal().monthlySaving()).isEqualTo(130_000);
+		assertThat(calculator.calculate(reduced).summary().available()).isZero();
+	}
+
+	@Test
+	void coversOverrunWithTwoCutsWithoutChangingTheOriginalRestorationLimit() {
+		long id = createWithCafeCut();
+		settlementService.settle(MONTH, 2, id, new SettlementRequest(150_000, "CUT_CAFE_FOOD"));
+		var after = reader.loadMonth(MONTH);
+		assertThat(after.plan().budget()).containsEntry(Category.CAFE, 30_000L).containsEntry(Category.FOOD, 210_000L);
+		assertThat(after.eventCuts()).containsExactly(new EventCut(id, Category.CAFE, 20_000, 0));
+		var summary = calculator.calculate(after).summary();
+		assertThat(summary.livingCost()).isEqualTo(550_000);
+		assertThat(summary.actualSpent()).isEqualTo(150_000);
+		assertThat(summary.available()).isZero();
+		assertThat(summary.projectedRate()).isEqualByComparingTo("60");
+	}
+
+	@Test
+	void restoresOnlyTheUnusedPartOfTheOriginalCutAcrossSettlements() {
+		long id = createWithCafeCut();
+		settlementService.settle(MONTH, 2, id, new SettlementRequest(110_000, "RESTORE_CAFE"));
+		var first = reader.loadMonth(MONTH);
+		assertThat(first.plan().budget()).containsEntry(Category.CAFE, 50_000L);
+		assertThat(first.eventCuts()).containsExactly(new EventCut(id, Category.CAFE, 20_000, 10_000));
+
+		settlementService.settle(MONTH, 3, id, new SettlementRequest(90_000, "RESTORE_CAFE"));
+		var after = reader.loadMonth(MONTH);
+		assertThat(after.plan().budget()).containsEntry(Category.CAFE, 60_000L);
+		assertThat(after.eventCuts()).containsExactly(new EventCut(id, Category.CAFE, 20_000, 20_000));
+		assertThat(calculator.calculate(after).summary().available()).isEqualTo(10_000);
+		var preview = settlements.preview(MONTH, 4, id, new SettlementPreviewRequest(80_000));
+		assertThat(preview.options()).extracting(MonthlyCalculation.Option::code).doesNotContain("RESTORE_CAFE");
+	}
+
+	@ParameterizedTest
+	@CsvSource({"0,120000", "120000,0", "150000,-30000"})
+	void recordsActualAmountIncludingZeroEvenWithoutAnAdjustment(long amount, long available) {
+		long id = createWithCafeCut();
+		var before = reader.loadMonth(MONTH);
+		var response = settlementService.settle(MONTH, 2, id, new SettlementRequest(amount, "NONE"));
+		assertThat(response).isEqualTo(new SettlementResponse(3, id, "SETTLED", amount));
+		var after = reader.loadMonth(MONTH);
+		assertThat(after.events()).containsExactly(new Event(id, "약속", DATE, 120_000, amount));
+		assertThat(after.expenses()).isEmpty();
+		assertThat(after.plan()).isEqualTo(before.plan());
+		assertThat(after.eventCuts()).isEqualTo(before.eventCuts());
+		var summary = calculator.calculate(after).summary();
+		assertThat(summary.eventCost()).isEqualTo(amount);
+		assertThat(summary.available()).isEqualTo(available);
 	}
 
 	private long createWithCafeCut() {
