@@ -225,14 +225,16 @@ class ExpenseApiTest extends DbTest {
     }
 
     @Test
-    void 다른_달_날짜나_없는_날짜는_422_INVALID_DATE() throws Exception {
+    void 지출일의_형식이_잘못되거나_해당_월의_실제_날짜가_아니면_422_INVALID_DATE() throws Exception {
         saveStartPlan();
-        for (String date : new String[] {"2027-01-01", "2026-12-32", "2026-11-30"}) {
+        var before = store.loadMonth("2026-12");
+        for (String date : new String[] {"2027-01-01", "2026-12-32", "2026-11-30", "2026-12-1", "+02026-12-19"}) {
             post(1, "{\"date\":\"" + date + "\",\"category\":\"CAFE\",\"amount\":1000}")
                     .andExpect(status().isUnprocessableContent())
                     .andExpect(jsonPath("$.code").value("INVALID_DATE"))
                     .andExpect(jsonPath("$.field").value("date"));
         }
+        assertThat(store.loadMonth("2026-12")).isEqualTo(before);
     }
 
     @Test

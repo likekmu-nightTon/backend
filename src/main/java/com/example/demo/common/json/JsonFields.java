@@ -3,6 +3,7 @@ package com.example.demo.common.json;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.regex.Pattern;
 
 import com.example.demo.common.error.ApiException;
 import com.example.demo.common.error.ErrorCode;
@@ -20,6 +21,9 @@ import tools.jackson.databind.JsonNode;
  * path는 오류 응답의 field에 그대로 들어간다 (예: "goal.targetAmount", "budget.CAFE").
  */
 public final class JsonFields {
+
+    // ISO_LOCAL_DATE가 허용하는 부호 있는 연도와 1000년 미만을 제외해 MySQL DATE 범위에 맞춘다.
+    private static final Pattern DATE_PATTERN = Pattern.compile("[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}");
 
     private JsonFields() {
     }
@@ -100,10 +104,10 @@ public final class JsonFields {
         return text;
     }
 
-    /** 필수 날짜 YYYY-MM-DD. 2026-02-30 같은 없는 날짜는 INVALID_DATE. */
+    /** 필수 날짜 YYYY-MM-DD. 1000-01-01부터 9999-12-31까지 실제 존재하는 날짜만 허용한다. */
     public static LocalDate date(JsonNode parent, String name, String path) {
         JsonNode value = required(parent, name, path);
-        if (value.isString()) {
+        if (value.isString() && DATE_PATTERN.matcher(value.asString()).matches()) {
             try {
                 return LocalDate.parse(value.asString(), DateTimeFormatter.ISO_LOCAL_DATE);
             } catch (DateTimeParseException e) {
