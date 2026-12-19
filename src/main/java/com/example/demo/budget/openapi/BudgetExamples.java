@@ -5,8 +5,7 @@ public final class BudgetExamples {
 
 	private BudgetExamples() {}
 
-	public static final String PLAN = """
-			{
+	private static final String LAST_AND_PRIORITY = """
 			  "last": {
 			    "FOOD": 250000, "TRANSIT": 80000, "SUBSCRIPTION": 50000, "SHOPPING": 100000,
 			    "CAFE": 80000, "DAILY": 50000, "HOBBY": 50000
@@ -15,11 +14,31 @@ public final class BudgetExamples {
 			    "FOOD": "REDUCE", "TRANSIT": "ESSENTIAL", "SUBSCRIPTION": "REDUCE", "SHOPPING": "REDUCE",
 			    "CAFE": "REDUCE", "DAILY": "ESSENTIAL", "HOBBY": "INCREASE"
 			  }
-			}
 			""";
+	public static final String PLAN = "{\n" + LAST_AND_PRIORITY + "}";
 	public static final String PLAN_RESULT = """
 			{"budget":{"FOOD":230000,"TRANSIT":80000,"SUBSCRIPTION":40000,"SHOPPING":80000,
 			 "CAFE":60000,"DAILY":50000,"HOBBY":60000},"lastTotal":660000,"budgetTotal":600000}
+			""";
+
+	// 두 예시 모두 여유 금액이 10만 원이므로 같은 일정 등록 예시(CUT_CAFE)를 사용할 수 있다.
+	private static final String PLAN_BUDGET = """
+			  "budget":{"FOOD":230000,"TRANSIT":80000,"SUBSCRIPTION":40000,"SHOPPING":80000,
+			            "CAFE":60000,"DAILY":50000,"HOBBY":60000},
+			""";
+	public static final String PLAN_WITH_GOAL = """
+			{
+			  "income":{"allowance":400000,"partTime":300000,"other":100000},
+			""" + LAST_AND_PRIORITY + ",\n" + PLAN_BUDGET + """
+			  "goal":{"name":"여행","targetDate":"2027-02-02","targetAmount":500000,"savedAmount":200000,"monthlySaving":100000}
+			}
+			""";
+	public static final String PLAN_WITHOUT_GOAL = """
+			{
+			  "income":{"allowance":400000,"partTime":300000,"other":0},
+			""" + LAST_AND_PRIORITY + ",\n" + PLAN_BUDGET + """
+			  "goal":null
+			}
 			""";
 
 	public static final String PREVIEW_CREATE = """
@@ -70,6 +89,20 @@ public final class BudgetExamples {
 			     "savingDelta":0,"expectedDelta":0,"availableAfter":10000,"projectedRateAfter":60},
 			    {"code":"NONE","label":"여유 금액으로 유지","budgetDelta":{},
 			     "savingDelta":0,"expectedDelta":0,"availableAfter":30000,"projectedRateAfter":60}
+			  ]
+			}
+			""";
+	public static final String SETTLEMENT_WITHOUT_GOAL = """
+			{
+			  "version":4,"eventId":41,"status":"UNDER","expectedAmount":120000,"actualAmount":90000,
+			  "difference":30000,"availableBefore":0,"availableBeforeAdjustment":30000,"shortfall":0,
+			  "options":[
+			    {"code":"INCREASE_HOBBY","label":"취미 예산 3만 원 늘리기","budgetDelta":{"HOBBY":30000},
+			     "savingDelta":0,"expectedDelta":0,"availableAfter":0,"projectedRateAfter":null},
+			    {"code":"RESTORE_CAFE","label":"카페 예산 2만 원 복구","budgetDelta":{"CAFE":20000},
+			     "savingDelta":0,"expectedDelta":0,"availableAfter":10000,"projectedRateAfter":null},
+			    {"code":"NONE","label":"여유 금액으로 유지","budgetDelta":{},
+			     "savingDelta":0,"expectedDelta":0,"availableAfter":30000,"projectedRateAfter":null}
 			  ]
 			}
 			""";

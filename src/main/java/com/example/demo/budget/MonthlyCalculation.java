@@ -1,5 +1,7 @@
 package com.example.demo.budget;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -33,7 +35,9 @@ public record MonthlyCalculation(Summary summary, List<CategoryBalance> categori
 	}
 
 	public record Option(String code, String label, Map<Category, Long> budgetDelta,
-			long savingDelta, long expectedDelta, long availableAfter, BigDecimal projectedRateAfter) {
+			long savingDelta, long expectedDelta, long availableAfter,
+			@Schema(types = {"number", "null"}, description = "선택지 적용 후 예상 달성률(%). 저축 목표가 없으면 null")
+			BigDecimal projectedRateAfter) {
 		public Option {
 			budgetDelta = Map.copyOf(budgetDelta);
 		}

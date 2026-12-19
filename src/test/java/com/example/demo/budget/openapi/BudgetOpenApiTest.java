@@ -51,6 +51,19 @@ class BudgetOpenApiTest {
 	}
 
 	@Test
+	void documentsNullableRateAndBothSettlementExamples() {
+		var rate = document.at("/components/schemas/Option/properties/projectedRateAfter/type");
+		assertThat(rate.valueStream().map(t -> t.asString()).toList()).containsExactlyInAnyOrder("number", "null");
+		var examples = document.path("paths").path(BASE + "/events/{eventId}/settlement/preview")
+				.at("/post/responses/200/content/application~1json/examples");
+		assertThat(examples.at("/목표 있음/value/options")).isNotEmpty()
+				.allMatch(option -> option.path("projectedRateAfter").isNumber());
+		assertThat(examples.at("/목표 없음/value/options")).isNotEmpty()
+				.allMatch(option -> option.path("projectedRateAfter").isNull())
+				.noneMatch(option -> "ADD_SAVING".equals(option.path("code").asString()));
+	}
+
+	@Test
 	void swaggerUiUsesTheLocalApiDocument() throws Exception {
 		mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk())
 				.andExpect(content().string(containsString("swagger-ui")));
@@ -102,7 +115,11 @@ class BudgetOpenApiTest {
 		}
 		var success = operation.at("/responses/" + status + "/content/application~1json");
 		assertThat(success.at("/schema/$ref").asString("")).isNotBlank();
-		assertThat(success.path("example").isObject()).isTrue();
+		if (path.endsWith("/settlement/preview")) {
+			assertThat(success.path("examples")).hasSize(2);
+		} else {
+			assertThat(success.path("example").isObject()).isTrue();
+		}
 		for (var response : operation.path("responses").properties()) {
 			if (!response.getKey().startsWith("2")) {
 				var error = response.getValue().at("/content/application~1json/example");

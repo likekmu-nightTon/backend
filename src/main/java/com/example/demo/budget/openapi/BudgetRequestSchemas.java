@@ -13,6 +13,7 @@ import io.swagger.v3.oas.models.media.StringSchema;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Set;
 
 import static com.example.demo.budget.event.EventPreviewRequest.Action.*;
 
@@ -33,6 +34,8 @@ final class BudgetRequestSchemas {
 		plan.addProperty("priority", priority);
 		plan.setRequired(List.of("last", "priority"));
 		components.addSchemas("PlanPreviewRequest", plan);
+		components.addSchemas("PlanSaveRequest", planSave(last, priority));
+		components.addSchemas("ExpenseSaveRequest", expenseSave());
 
 		var adjustment = new ObjectSchema();
 		required(adjustment, "category", choices(Category.values()).description("예산을 초과한 항목"));
@@ -59,6 +62,49 @@ final class BudgetRequestSchemas {
 		required(settlement, "actualAmount", actual);
 		required(settlement, "optionCode", option("정산 미리보기의 options[].code 중 하나"));
 		components.addSchemas("SettlementRequest", settlement);
+	}
+
+	private static ObjectSchema planSave(ObjectSchema last, ObjectSchema priority) {
+		var income = new ObjectSchema();
+		income.addProperty("allowance", amount("용돈(원)"));
+		income.addProperty("partTime", amount("아르바이트비(원)"));
+		income.addProperty("other", amount("기타 수입(원)"));
+		income.setRequired(List.of("allowance", "partTime", "other"));
+
+		var budget = new ObjectSchema();
+		for (Category category : Category.values()) {
+			required(budget, category.name(), amount("이번 달 예산(원)"));
+		}
+
+		var goal = new ObjectSchema();
+		goal.setTypes(Set.of("object", "null"));
+		goal.setDescription("목표가 없으면 필드를 생략하지 말고 null을 보냅니다.");
+		goal.addProperty("name", new StringSchema().minLength(1).maxLength(100).description("목표명. 공백만 입력할 수 없습니다."));
+		goal.addProperty("targetDate", new StringSchema().format("date").description("목표일(YYYY-MM-DD)"));
+		goal.addProperty("targetAmount", amount("목표 금액(원)").minimum(BigDecimal.ONE));
+		goal.addProperty("savedAmount", amount("이미 모은 금액(원)"));
+		goal.addProperty("monthlySaving", amount("이번 달 저축 계획액(원)"));
+		goal.setRequired(List.of("name", "targetDate", "targetAmount", "savedAmount", "monthlySaving"));
+
+		var plan = new ObjectSchema();
+		plan.addProperty("income", income);
+		plan.addProperty("last", last);
+		plan.addProperty("priority", priority);
+		plan.addProperty("budget", budget);
+		plan.addProperty("goal", goal);
+		plan.setRequired(List.of("income", "last", "priority", "budget", "goal"));
+		return plan;
+	}
+
+	private static ObjectSchema expenseSave() {
+		var expense = new ObjectSchema();
+		expense.addProperty("date", new StringSchema().format("date").description("요청한 월의 지출일(YYYY-MM-DD)"));
+		expense.addProperty("category", choices(Category.values()).description("지출 항목"));
+		expense.addProperty("amount", amount("지출 금액(원)").minimum(BigDecimal.ONE));
+		expense.addProperty("memo", new StringSchema().types(Set.of("string", "null")).maxLength(500)
+				.description("생략하거나 null을 보내면 빈 문자열로 저장합니다."));
+		expense.setRequired(List.of("date", "category", "amount"));
+		return expense;
 	}
 
 	private static ObjectSchema event(EventPreviewRequest.Action action) {
