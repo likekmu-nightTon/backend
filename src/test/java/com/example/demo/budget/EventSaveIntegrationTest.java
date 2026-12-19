@@ -37,6 +37,9 @@ class EventSaveIntegrationTest {
 	private EventPreviewService previews;
 
 	@Autowired
+	private SettlementPreviewService settlements;
+
+	@Autowired
 	private MonthSnapshotReader reader;
 
 	@Autowired
@@ -178,6 +181,19 @@ class EventSaveIntegrationTest {
 		assertThatThrownBy(() -> service.update(MONTH, 2, id, edit))
 				.isInstanceOfSatisfying(AdjustmentException.class, e -> assertThat(e.code).isEqualTo(STALE_VERSION));
 		assertThat(reader.loadMonth(MONTH)).isEqualTo(beforeRetry);
+	}
+
+	@Test
+	void settlementPreviewsReadTheSavedCutsAndPreserveAllRows() {
+		long id = createWithCafeCut();
+		var before = reader.loadMonth(MONTH);
+		var request = new SettlementPreviewRequest(90_000);
+		var first = settlements.preview(MONTH, 2, id, request);
+		assertThat(first.options()).extracting(MonthlyCalculation.Option::code)
+				.containsExactly("ADD_SAVING", "INCREASE_HOBBY", "RESTORE_CAFE", "NONE");
+		assertThat(settlements.preview(MONTH, 2, id, request)).isEqualTo(first);
+		assertThat(settlements.preview(MONTH, 2, id, new SettlementPreviewRequest(150_000)).shortfall()).isEqualTo(30_000);
+		assertThat(reader.loadMonth(MONTH)).isEqualTo(before);
 	}
 
 	@Test
