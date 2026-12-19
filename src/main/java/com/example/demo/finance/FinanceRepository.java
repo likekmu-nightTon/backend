@@ -71,21 +71,38 @@ public class FinanceRepository {
         return id;
     }
 
+    /** 최초 저장 이월과 저장 전 미리보기가 같은 달을 고르도록 한 곳에서 정의한다. */
+    private static final String CARRY_SOURCE =
+            "(SELECT MAX(`month`) FROM monthly_plans WHERE `month` < ?)";
+
     public void carryFixed(String month) {
         // 그 이전에 마지막으로 확정한 계획에서 복사한다. 중간에 삭제한 고정비는 되살리지 않는다.
         jdbc.update("""
                 INSERT INTO fixed_expenses (`month`, name, category, amount, cycle, pay_day, pay_month, included_in_budget)
                 SELECT ?, name, category, amount, cycle, pay_day, pay_month, included_in_budget
-                FROM fixed_expenses WHERE `month` = (SELECT MAX(`month`) FROM monthly_plans WHERE `month` < ?)
-                """, month, month);
+                FROM fixed_expenses WHERE `month` = """ + CARRY_SOURCE + " ORDER BY fixed_id", month, month);
+    }
+
+    /**
+     * 계획이 있는 달은 그 달에 저장된 고정비를, 아직 계획이 없는 달은 최초 저장 때 이월될 고정비를 돌려준다.
+     * 이월 예정 항목은 아직 행이 없으므로 fixedId가 0이며, 조회만 하고 아무것도 저장하지 않는다.
+     */
+    List<Fixed> fixedExpenses(String month, boolean planned) {
+        return planned ? fixedExpenses(month) : jdbc.query(
+                "SELECT * FROM fixed_expenses WHERE `month` = " + CARRY_SOURCE + " ORDER BY fixed_id",
+                (rs, i) -> fixed(rs, 0), month);
     }
 
     List<Fixed> fixedExpenses(String month) {
         return jdbc.query("SELECT * FROM fixed_expenses WHERE `month` = ? ORDER BY fixed_id",
-                (rs, i) -> new Fixed(rs.getLong("fixed_id"), rs.getString("name"),
-                        FixedCategory.valueOf(rs.getString("category")), rs.getLong("amount"),
-                        Cycle.valueOf(rs.getString("cycle")), rs.getInt("pay_day"),
-                        rs.getObject("pay_month", Integer.class), rs.getBoolean("included_in_budget")), month);
+                (rs, i) -> fixed(rs, rs.getLong("fixed_id")), month);
+    }
+
+    private static Fixed fixed(java.sql.ResultSet rs, long id) throws java.sql.SQLException {
+        return new Fixed(id, rs.getString("name"),
+                FixedCategory.valueOf(rs.getString("category")), rs.getLong("amount"),
+                Cycle.valueOf(rs.getString("cycle")), rs.getInt("pay_day"),
+                rs.getObject("pay_month", Integer.class), rs.getBoolean("included_in_budget"));
     }
 
     long saveFixed(String month, Fixed input) {
