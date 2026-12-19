@@ -12,6 +12,7 @@ import com.example.demo.month.MonthStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -60,12 +61,13 @@ class BudgetMonthStoreIntegrationTest extends DbTest {
 				new EventSaveRequest("약속", LocalDate.of(2026, 12, 24), 120_000, "CUT_CAFE")).eventId();
 	}
 
-	@Test
-	void blankEventTitlesLeaveTheWholeMonthAndVersionUnchanged() throws Exception {
+	@ParameterizedTest
+	@FieldSource("com.example.demo.Fixtures#BLANK_NAMES_JSON")
+	void blankEventTitlesLeaveTheWholeMonthAndVersionUnchanged(String title) throws Exception {
 		var before = store.loadMonth(MONTH);
 		var body = """
-				{"title":"\\u00A0","date":"2026-12-24","expectedAmount":0,"optionCode":"NONE"}
-				""";
+				{"title":"%s","date":"2026-12-24","expectedAmount":0,"optionCode":"NONE"}
+				""".formatted(title);
 		for (var request : List.of(post(BASE + "/events"), put(BASE + "/events/{id}", eventId))) {
 			mvc.perform(request.header("X-Plan-Version", before.version())
 							.contentType(MediaType.APPLICATION_JSON).content(body))
@@ -73,6 +75,24 @@ class BudgetMonthStoreIntegrationTest extends DbTest {
 					.andExpect(jsonPath("$.field").value("title"));
 			assertThat(store.loadMonth(MONTH)).isEqualTo(before);
 		}
+	}
+
+	@Test
+	void createAndUpdateKeepSpacesAndJoinedEmojiInTitles() throws Exception {
+		var body = """
+				{"title":"%s","date":"2026-12-24","expectedAmount":0,"optionCode":"NONE"}
+				""";
+		String title = "가족 여행 👨‍👩‍👧‍👦";
+		mvc.perform(post(BASE + "/events").header("X-Plan-Version", 2)
+						.contentType(MediaType.APPLICATION_JSON).content(body.formatted(title)))
+				.andExpect(status().isCreated());
+		mvc.perform(put(BASE + "/events/{id}", eventId).header("X-Plan-Version", 3)
+						.contentType(MediaType.APPLICATION_JSON).content(body.formatted(Fixtures.NAME_100_CODE_POINTS)))
+				.andExpect(status().isOk());
+		var after = store.loadMonth(MONTH);
+		assertThat(after.version()).isEqualTo(4);
+		assertThat(after.events()).extracting(MonthSnapshot.Event::title)
+				.containsExactlyInAnyOrder(title, Fixtures.NAME_100_CODE_POINTS);
 	}
 
 	@Test

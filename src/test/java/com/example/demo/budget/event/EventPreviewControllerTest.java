@@ -1,5 +1,6 @@
 package com.example.demo.budget.event;
 
+import com.example.demo.Fixtures;
 import com.example.demo.budget.MonthSnapshot;
 import com.example.demo.budget.MonthSnapshot.Event;
 import com.example.demo.budget.MonthlyCalculator;
@@ -7,6 +8,7 @@ import com.example.demo.month.MonthStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -97,7 +99,7 @@ class EventPreviewControllerTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"   ", "\\t\\n", "\\u00A0", " \\u2007\\t\\u202F", "\\u0085"})
+	@FieldSource("com.example.demo.Fixtures#BLANK_NAMES_JSON")
 	void rejectsBlankTitlesBeforePreviewingCreateOrUpdate(String title) throws Exception {
 		for (String body : List.of(CREATE.replace("약속", title), UPDATE.replace("저녁", title))) {
 			preview(body).andExpect(status().is(422))
@@ -105,6 +107,16 @@ class EventPreviewControllerTest {
 					.andExpect(jsonPath("$.field").value("title"));
 		}
 		verifyNoInteractions(store);
+	}
+
+	@Test
+	void previewsKoreanTitlesWithJoinedEmojiUpToOneHundredCodePoints() throws Exception {
+		var event = new Event(41, "약속", LocalDate.of(2026, 12, 24), 100_000, null);
+		when(store.loadMonth(MONTH)).thenReturn(new MonthSnapshot(1, month.plan(), List.of(), List.of(event), List.of()));
+		preview(CREATE.replace("약속", "가족 여행 👨‍👩‍👧‍👦")).andExpect(status().isOk());
+		preview(UPDATE.replace("저녁", Fixtures.NAME_100_CODE_POINTS)).andExpect(status().isOk());
+		preview(UPDATE.replace("저녁", Fixtures.NAME_100_CODE_POINTS + "가")).andExpect(status().is(422))
+				.andExpect(jsonPath("$.field").value("title"));
 	}
 
 	@ParameterizedTest
