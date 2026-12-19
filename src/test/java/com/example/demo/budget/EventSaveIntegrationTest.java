@@ -6,6 +6,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,7 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @Transactional
-class EventCreateIntegrationTest {
+class EventSaveIntegrationTest {
 
 	private static final String MONTH = "9998-10";
 	private static final LocalDate DATE = LocalDate.of(9998, 10, 24);
@@ -63,7 +64,7 @@ class EventCreateIntegrationTest {
 	@ParameterizedTest
 	@CsvSource({"CAFE,40000", "SHOPPING,60000", "FOOD,210000", "SUBSCRIPTION,20000"})
 	void recordsOnlyTheSelectedCategoryCutAndReservesTheFullEventCost(Category category, long budget) {
-		var request = new EventCreateRequest("약속", DATE, 120_000, "CUT_" + category);
+		var request = new EventSaveRequest("약속", DATE, 120_000, "CUT_" + category);
 		var response = service.create(MONTH, 1, request);
 		var result = verifyPlannedEvent(response, 120_000);
 		assertThat(result.plan().budget()).containsEntry(category, budget);
@@ -79,7 +80,7 @@ class EventCreateIntegrationTest {
 	@CsvSource({"NONE,0,0,100000,100000", "NONE,100000,100000,100000,0",
 			"LOWER_EXPECTED,120000,100000,100000,0", "REDUCE_SAVING,120000,120000,80000,0"})
 	void appliesExpectedOrSavingDeltaOnlyOnce(String code, long input, long expected, long saving, long available) {
-		var request = new EventCreateRequest("약속", DATE, input, code);
+		var request = new EventSaveRequest("약속", DATE, input, code);
 		var result = verifyPlannedEvent(service.create(MONTH, 1, request), expected);
 		assertThat(result.plan().goal().monthlySaving()).isEqualTo(saving);
 		assertThat(result.plan().goal().savedAmount()).isEqualTo(200_000);
@@ -92,12 +93,91 @@ class EventCreateIntegrationTest {
 
 	@Test
 	void rejectsSameVersionRetryAndDoesNotCreateASecondEvent() {
-		var request = new EventCreateRequest("약속", DATE, 120_000, "CUT_CAFE");
+		var request = new EventSaveRequest("약속", DATE, 120_000, "CUT_CAFE");
 		var first = service.create(MONTH, 1, request);
 		var after = verifyPlannedEvent(first, 120_000);
 		assertThatThrownBy(() -> service.create(MONTH, 1, request))
 				.isInstanceOfSatisfying(AdjustmentException.class, e -> assertThat(e.code).isEqualTo(STALE_VERSION));
 		assertThat(reader.loadMonth(MONTH)).isEqualTo(after);
+	}
+
+	@Test
+	void replacesOriginalCostWithoutRestoringPastCutsOrInsertingAnotherEvent() {
+		long id = createWithCafeCut();
+		var before = reader.loadMonth(MONTH);
+		assertThat(calculator.calculate(before).summary().available()).isZero();
+		var request = new EventSaveRequest("저녁", DATE.plusDays(1), 100_000, "NONE");
+		assertThat(service.update(MONTH, 2, id, request)).isEqualTo(new EventResponse(3, id));
+
+		var after = reader.loadMonth(MONTH);
+		assertThat(after.version()).isEqualTo(3);
+		assertThat(after.events()).containsExactly(new Event(id, "저녁", DATE.plusDays(1), 100_000, null));
+		assertThat(after.plan()).isEqualTo(before.plan());
+		assertThat(after.eventCuts()).isEqualTo(before.eventCuts());
+		var summary = calculator.calculate(after).summary();
+		assertThat(summary.eventCost()).isEqualTo(100_000);
+		assertThat(summary.available()).isEqualTo(20_000);
+		assertThat(summary.actualSpent()).isZero();
+	}
+
+	@Test
+	void accumulatesOnlyNewCutsByEventAndCategory() {
+		long id = createWithCafeCut();
+		service.update(MONTH, 2, id, new EventSaveRequest("저녁", DATE, 130_000, "CUT_CAFE"));
+		service.update(MONTH, 3, id, new EventSaveRequest("저녁", DATE, 150_000, "CUT_SHOPPING"));
+
+		var result = reader.loadMonth(MONTH);
+		assertThat(result.version()).isEqualTo(4);
+		assertThat(result.events()).containsExactly(new Event(id, "저녁", DATE, 150_000, null));
+		assertThat(result.plan().budget()).containsEntry(Category.CAFE, 30_000L).containsEntry(Category.SHOPPING, 60_000L);
+		assertThat(result.eventCuts()).containsExactlyInAnyOrder(
+				new EventCut(id, Category.CAFE, 30_000, 0), new EventCut(id, Category.SHOPPING, 20_000, 0));
+		assertThat(calculator.calculate(result).summary().available()).isZero();
+	}
+
+	@Test
+	void preservesEarlierSavingChangesAndAppliesLowerExpectedOnce() {
+		var created = service.create(MONTH, 1, new EventSaveRequest("약속", DATE, 120_000, "REDUCE_SAVING"));
+		long id = created.eventId();
+		service.update(MONTH, 2, id, new EventSaveRequest("저녁", DATE, 130_000, "REDUCE_SAVING"));
+		service.update(MONTH, 3, id, new EventSaveRequest("식사", DATE, 150_000, "LOWER_EXPECTED"));
+
+		var result = reader.loadMonth(MONTH);
+		assertThat(result.events()).containsExactly(new Event(id, "식사", DATE, 130_000, null));
+		assertThat(result.plan().goal().monthlySaving()).isEqualTo(70_000);
+		assertThat(result.plan().goal().savedAmount()).isEqualTo(200_000);
+		assertThat(result.eventCuts()).isEmpty();
+		assertThat(calculator.calculate(result).summary().available()).isZero();
+	}
+
+	@ParameterizedTest
+	@ValueSource(longs = {0, 90_000, 150_000})
+	void editingSettledEventPreservesBothAmountsAndExistingBudget(long actual) {
+		long id = createWithCafeCut();
+		jdbc.update("UPDATE events SET actual_amount = ? WHERE `month` = ? AND event_id = ?", actual, MONTH, id);
+		var before = reader.loadMonth(MONTH);
+		var request = new EventSaveRequest("저녁", DATE.plusDays(1), 120_000, "NONE");
+		assertThat(service.update(MONTH, 2, id, request)).isEqualTo(new EventResponse(3, id));
+		var after = reader.loadMonth(MONTH);
+		assertThat(after.events()).containsExactly(new Event(id, "저녁", DATE.plusDays(1), 120_000, actual));
+		assertThat(after.plan()).isEqualTo(before.plan());
+		assertThat(after.eventCuts()).isEqualTo(before.eventCuts());
+		assertThat(calculator.calculate(after).summary()).isEqualTo(calculator.calculate(before).summary());
+	}
+
+	@Test
+	void staleEditCannotDuplicateAnExistingCut() {
+		long id = createWithCafeCut();
+		var edit = new EventSaveRequest("저녁", DATE, 130_000, "CUT_CAFE");
+		service.update(MONTH, 2, id, edit);
+		var beforeRetry = reader.loadMonth(MONTH);
+		assertThatThrownBy(() -> service.update(MONTH, 2, id, edit))
+				.isInstanceOfSatisfying(AdjustmentException.class, e -> assertThat(e.code).isEqualTo(STALE_VERSION));
+		assertThat(reader.loadMonth(MONTH)).isEqualTo(beforeRetry);
+	}
+
+	private long createWithCafeCut() {
+		return service.create(MONTH, 1, new EventSaveRequest("약속", DATE, 120_000, "CUT_CAFE")).eventId();
 	}
 
 	private MonthSnapshot verifyPlannedEvent(EventResponse response, long amount) {

@@ -23,8 +23,14 @@ class EventSimulator {
 		this.calculator = calculator;
 	}
 
-	/** 확정 시에도 같은 월 데이터로 다시 검증할 수 있도록 저장소에 접근하지 않는다. */
 	EventPreviewResponse simulate(MonthSnapshot snapshot, EventPreviewRequest request) {
+		return evaluate(snapshot, request).preview();
+	}
+
+	/** 정산 여부는 저장 시 사용하고 미리보기 응답에는 노출하지 않는다. */
+	record Simulation(EventPreviewResponse preview, boolean settled) {}
+
+	Simulation evaluate(MonthSnapshot snapshot, EventPreviewRequest request) {
 		Event previous = request.action() == CREATE ? null : snapshot.events().stream()
 				.filter(event -> event.eventId() == request.eventId())
 				.findFirst()
@@ -54,18 +60,20 @@ class EventSimulator {
 			throw new AdjustmentException(INVALID_AMOUNT, "월별 계산이 가능한 금액을 초과했습니다.", "expectedAmount");
 		}
 
-		List<Option> options = shortfall == 0 || request.action() == DELETE ? List.of()
-				: options(snapshot.plan(), result, request.expectedAmount(), settled, shortfall);
-		return new EventPreviewResponse(snapshot.version(), shortfall == 0 ? WITHIN_BUDGET : OVER_BUDGET,
+		// 정산된 일정의 제목·날짜 수정으로 기존 적자를 새로 배분하지 않는다.
+		List<Option> options = shortfall == 0 || request.action() == DELETE || settled ? List.of()
+				: options(snapshot.plan(), result, request.expectedAmount(), shortfall);
+		var preview = new EventPreviewResponse(snapshot.version(), shortfall == 0 ? WITHIN_BUDGET : OVER_BUDGET,
 				before, result.summary().available(), shortfall, options);
+		return new Simulation(preview, settled);
 	}
 
-	private static List<Option> options(Plan plan, MonthlyCalculation result, long expected, boolean settled, long shortfall) {
+	private static List<Option> options(Plan plan, MonthlyCalculation result, long expected, long shortfall) {
 		var options = new ArrayList<Option>();
 		var rate = result.summary().projectedRate();
 		// 각각 단독으로 부족액을 전액 충당할 수 있는 안만 반환한다.
 		long after = Math.addExact(result.summary().available(), shortfall);
-		if (!settled && expected >= shortfall) {
+		if (expected >= shortfall) {
 			options.add(new Option("LOWER_EXPECTED", "약속 예산을 " + won(expected - shortfall) + "으로 조정",
 					Map.of(), 0, -shortfall, after, rate));
 		}
