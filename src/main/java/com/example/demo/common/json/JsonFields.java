@@ -42,15 +42,32 @@ public final class JsonFields {
 
     /** 필수 금액. 원 단위 정수이고 min 이상이어야 한다. */
     public static long amount(JsonNode parent, String name, String path, long min) {
+        return amount(parent, name, path, min, "금액은 " + min + "원 이상 입력해 주세요.");
+    }
+
+    /** 필수 금액. min보다 작으면 tooSmallMessage로 응답한다. */
+    public static long amount(JsonNode parent, String name, String path, long min, String tooSmallMessage) {
         JsonNode value = required(parent, name, path);
         if (!value.isIntegralNumber() || !value.canConvertToLong()) {
             throw new ApiException(ErrorCode.INVALID_AMOUNT, "금액은 원 단위 정수로 입력해 주세요.", path);
         }
         long amount = value.longValue();
         if (amount < min) {
-            throw new ApiException(ErrorCode.INVALID_AMOUNT, "금액은 " + min + "원 이상 입력해 주세요.", path);
+            throw new ApiException(ErrorCode.INVALID_AMOUNT, tooSmallMessage, path);
         }
         return amount;
+    }
+
+    /** 경로의 ID (expenseId 등). 양의 정수가 아니면 422 INVALID_FIELD. */
+    public static long pathId(String value, String name) {
+        if (value != null && value.matches("[1-9][0-9]{0,18}")) {
+            try {
+                return Long.parseLong(value);
+            } catch (NumberFormatException e) {
+                // 범위를 넘는 값도 아래와 같은 오류로 응답한다.
+            }
+        }
+        throw new ApiException(ErrorCode.INVALID_FIELD, "ID를 확인해 주세요.", name);
     }
 
     /** 필수 글자. blankAllowed가 false면 공백만 있는 값도 거절한다. */
