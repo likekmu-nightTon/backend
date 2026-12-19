@@ -110,7 +110,13 @@ class BudgetOpenApiTest {
 				assertThat(media.path("examples")).hasSize(3);
 			} else {
 				assertThat(model.path("required")).isNotEmpty();
-				assertThat(media.path("example").propertyNames()).containsExactlyInAnyOrderElementsOf(model.path("properties").propertyNames());
+				if (path.equals("/adjustments")) {
+					assertThat(model.path("oneOf")).hasSize(2);
+					assertThat(model.path("properties").propertyNames()).containsExactlyInAnyOrder("category", "optionCode", "allocations");
+					assertThat(media.path("example").propertyNames()).containsExactlyInAnyOrder("category", "optionCode");
+				} else {
+					assertThat(media.path("example").propertyNames()).containsExactlyInAnyOrderElementsOf(model.path("properties").propertyNames());
+				}
 			}
 		}
 		var success = operation.at("/responses/" + status + "/content/application~1json");

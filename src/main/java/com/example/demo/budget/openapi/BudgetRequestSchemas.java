@@ -2,9 +2,11 @@ package com.example.demo.budget.openapi;
 
 import com.example.demo.budget.Category;
 import com.example.demo.budget.MonthSnapshot;
+import com.example.demo.budget.event.EventMetadata;
 import com.example.demo.budget.event.EventPreviewRequest;
 import com.example.demo.common.money.MoneyLimits;
 import io.swagger.v3.oas.models.Components;
+import io.swagger.v3.oas.models.media.ArraySchema;
 import io.swagger.v3.oas.models.media.ComposedSchema;
 import io.swagger.v3.oas.models.media.IntegerSchema;
 import io.swagger.v3.oas.models.media.ObjectSchema;
@@ -39,7 +41,17 @@ final class BudgetRequestSchemas {
 
 		var adjustment = new ObjectSchema();
 		required(adjustment, "category", choices(Category.values()).description("예산을 초과한 항목"));
-		required(adjustment, "optionCode", option("해당 항목의 경고에서 선택한 코드"));
+		adjustment.addProperty("optionCode", option("단일 배분 시 경고에서 선택한 코드"));
+		var part = new ObjectSchema();
+		required(part, "optionCode", option("CUT_항목코드 또는 USE_AVAILABLE"));
+		required(part, "amount", amount("배분액").minimum(BigDecimal.ONE));
+		var single = new ObjectSchema();
+		single.setRequired(List.of("optionCode"));
+		adjustment.addProperty("allocations", new ArraySchema().items(part).minItems(1));
+		var split = new ObjectSchema();
+		split.setRequired(List.of("allocations"));
+		adjustment.addOneOfItem(single);
+		adjustment.addOneOfItem(split);
 		components.addSchemas("AdjustmentRequest", adjustment);
 
 		var preview = new ComposedSchema();
@@ -80,7 +92,8 @@ final class BudgetRequestSchemas {
 		goal.setTypes(Set.of("object", "null"));
 		goal.setDescription("목표가 없으면 필드를 생략하지 말고 null을 보냅니다.");
 		goal.addProperty("name", new StringSchema().minLength(1).maxLength(100).description("목표명. 공백만 입력할 수 없습니다."));
-		goal.addProperty("targetDate", new StringSchema().format("date").description("목표일(YYYY-MM-DD)"));
+		goal.addProperty("targetDate", new StringSchema().types(Set.of("string", "null")).format("date")
+				.description("목표일(YYYY-MM-DD). 기존 기한 없는 대표 목표를 유지할 때만 null"));
 		goal.addProperty("targetAmount", amount("목표 금액(원)").minimum(BigDecimal.ONE));
 		goal.addProperty("savedAmount", amount("이미 모은 금액(원)"));
 		goal.addProperty("monthlySaving", amount("이번 달 저축 계획액(원)"));
@@ -121,6 +134,10 @@ final class BudgetRequestSchemas {
 	}
 
 	private static void eventDetails(ObjectSchema schema) {
+		schema.addProperty("category", choices(EventMetadata.Kind.values()).description("일정 분류"));
+		schema.addProperty("startTime", new StringSchema().types(Set.of("string", "null"))
+				.pattern("^([01][0-9]|2[0-3]):[0-5][0-9]$").description("한국 시간 HH:mm. null은 종일 일정"));
+		schema.addProperty("googleEventId", new StringSchema().maxLength(1024).description("가져온 Google 일정 식별자"));
 		required(schema, "title", new StringSchema().minLength(1).maxLength(100).description("일정명"));
 		required(schema, "date", new StringSchema().format("date").description("요청한 월의 날짜(YYYY-MM-DD)"));
 		required(schema, "expectedAmount", amount("예상 지출액(원)"));

@@ -52,6 +52,9 @@ public class EventService {
 		} else {
 			changes.add(new UpdateEvent(eventId, request.title(), request.date(), expected));
 		}
+		if (request.metadata() != null && request.metadata().size() > 0) {
+			changes.add(new SaveEventMetadata(eventId, request.metadata()));
+		}
 		selected.ifPresent(option -> addOptionChanges(changes, eventId, option));
 		var saved = store.saveMonth(month, expectedVersion, changes);
 		return new EventResponse(saved.version(), saved.targetId());

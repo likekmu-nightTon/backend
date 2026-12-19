@@ -40,6 +40,12 @@ class EventSimulator {
 				.filter(event -> event.eventId() == request.eventId())
 				.findFirst()
 				.orElseThrow(() -> new AdjustmentException(NOT_FOUND, "해당 월에 일정이 없습니다.", "eventId"));
+		String external = request.metadata() == null ? null : request.metadata().googleEventId();
+		if (external != null && (snapshot.events().stream().anyMatch(event ->
+				event != previous && external.equals(event.googleEventId())) ||
+				(previous != null && previous.googleEventId() != null && !external.equals(previous.googleEventId())))) {
+			throw new AdjustmentException(INVALID_OPTION, "외부 일정 연결을 확인해 주세요.", "googleEventId");
+		}
 		boolean settled = previous != null && previous.actualAmount() != null;
 		if (request.action() == UPDATE && settled && previous.expectedAmount() != request.expectedAmount()) {
 			throw new AdjustmentException(SETTLED_EVENT, "정산한 일정의 예상 금액은 변경할 수 없습니다.", "expectedAmount");

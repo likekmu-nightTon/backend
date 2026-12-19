@@ -7,7 +7,11 @@ import java.time.LocalDate;
 
 import static com.example.demo.budget.web.AdjustmentException.Code.INVALID_FIELD;
 
-public record EventPreviewRequest(Action action, Long eventId, String title, LocalDate date, Long expectedAmount) {
+public record EventPreviewRequest(Action action, Long eventId, String title, LocalDate date, Long expectedAmount,
+		EventMetadata metadata) {
+	public EventPreviewRequest(Action action, Long eventId, String title, LocalDate date, Long expectedAmount) {
+		this(action, eventId, title, date, expectedAmount, null);
+	}
 
 	public enum Action { CREATE, UPDATE, DELETE }
 
@@ -25,8 +29,9 @@ public record EventPreviewRequest(Action action, Long eventId, String title, Loc
 		}
 
 		var details = EventDetails.from(month, body);
-		requireSize(body, action == Action.CREATE ? 4 : 5);
-		return new EventPreviewRequest(action, id, details.title(), details.date(), details.expectedAmount());
+		var metadata = EventMetadata.from(body);
+		requireSize(body, (action == Action.CREATE ? 4 : 5) + metadata.size());
+		return new EventPreviewRequest(action, id, details.title(), details.date(), details.expectedAmount(), metadata);
 	}
 
 	private static long readId(JsonNode id) {
