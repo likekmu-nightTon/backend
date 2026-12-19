@@ -1,0 +1,94 @@
+package com.example.demo.plan;
+
+import static com.example.demo.common.json.JsonFields.amount;
+import static com.example.demo.common.json.JsonFields.code;
+import static com.example.demo.common.json.JsonFields.date;
+import static com.example.demo.common.json.JsonFields.object;
+import static com.example.demo.common.json.JsonFields.text;
+
+import java.util.EnumMap;
+import java.util.Map;
+
+import com.example.demo.budget.Category;
+import com.example.demo.budget.MonthSnapshot.Goal;
+import com.example.demo.budget.MonthSnapshot.Income;
+import com.example.demo.budget.MonthSnapshot.Plan;
+import com.example.demo.budget.MonthSnapshot.Priority;
+import com.example.demo.common.error.ApiException;
+import com.example.demo.common.error.ErrorCode;
+
+import tools.jackson.databind.JsonNode;
+
+/** A03 요청 본문(= A02 응답 = A01의 plan)을 검사해서 Plan으로 바꾼다 (명세서 4절 표). */
+final class PlanRequest {
+
+    static final int NAME_MAX = 100;
+
+    private PlanRequest() {
+    }
+
+    static Plan parse(JsonNode body) {
+        if (body == null || !body.isObject()) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "요청 본문은 JSON 객체여야 합니다.", null);
+        }
+        JsonNode incomeNode = object(body, "income", "income");
+        Income income = new Income(
+                amount(incomeNode, "allowance", "income.allowance", 0),
+                amount(incomeNode, "partTime", "income.partTime", 0),
+                amount(incomeNode, "other", "income.other", 0));
+
+        Map<Category, Long> last = amounts(body, "last");
+        Map<Category, Priority> priority = priorities(body);
+        Map<Category, Long> budget = amounts(body, "budget");
+
+        return new Plan(income, last, priority, budget, goal(body));
+    }
+
+    /** last, budget: 7개 항목 모두 0원 이상 정수. */
+    private static Map<Category, Long> amounts(JsonNode body, String name) {
+        JsonNode node = object(body, name, name);
+        var result = new EnumMap<Category, Long>(Category.class);
+        for (Category category : Category.values()) {
+            result.put(category, amount(node, category.name(), name + "." + category.name(), 0));
+        }
+        rejectUnknownKeys(node, name);
+        return result;
+    }
+
+    /** priority: 7개 항목 모두 ESSENTIAL, KEEP, REDUCE, INCREASE 중 하나. */
+    private static Map<Category, Priority> priorities(JsonNode body) {
+        JsonNode node = object(body, "priority", "priority");
+        var result = new EnumMap<Category, Priority>(Category.class);
+        for (Category category : Category.values()) {
+            result.put(category, code(node, category.name(), "priority." + category.name(), Priority.class));
+        }
+        rejectUnknownKeys(node, "priority");
+        return result;
+    }
+
+    private static void rejectUnknownKeys(JsonNode node, String name) {
+        if (node.size() != Category.values().length) {
+            throw new ApiException(ErrorCode.INVALID_FIELD, "정해진 7개 항목만 입력해 주세요.", name);
+        }
+    }
+
+    /** goal: null(목표 없음) 또는 다섯 값을 모두 가진 객체. 키 자체가 없으면 INVALID_FIELD. */
+    private static Goal goal(JsonNode body) {
+        JsonNode value = body.path("goal");
+        if (value.isMissingNode()) {
+            throw new ApiException(ErrorCode.INVALID_FIELD, "목표가 없으면 goal에 null을 보내 주세요.", "goal");
+        }
+        if (value.isNull()) {
+            return null;
+        }
+        if (!value.isObject()) {
+            throw new ApiException(ErrorCode.INVALID_FIELD, "형식을 확인해 주세요.", "goal");
+        }
+        return new Goal(
+                text(value, "name", "goal.name", NAME_MAX, false),
+                date(value, "targetDate", "goal.targetDate"),
+                amount(value, "targetAmount", "goal.targetAmount", 1),
+                amount(value, "savedAmount", "goal.savedAmount", 0),
+                amount(value, "monthlySaving", "goal.monthlySaving", 0));
+    }
+}

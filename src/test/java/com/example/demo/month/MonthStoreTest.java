@@ -5,22 +5,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.EnumMap;
 import java.util.List;
-import java.util.Map;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.jdbc.core.JdbcTemplate;
 
+import com.example.demo.DbTest;
 import com.example.demo.budget.Category;
 import com.example.demo.budget.MonthSnapshot;
-import com.example.demo.budget.MonthSnapshot.Goal;
-import com.example.demo.budget.MonthSnapshot.Income;
 import com.example.demo.budget.MonthSnapshot.Plan;
-import com.example.demo.budget.MonthSnapshot.Priority;
 import com.example.demo.budget.MonthlyCalculation;
 import com.example.demo.budget.MonthlyCalculator;
 import com.example.demo.common.error.ApiException;
@@ -35,15 +28,13 @@ import com.example.demo.month.MonthChange.SavePlan;
 import com.example.demo.month.MonthChange.SettleEvent;
 import com.example.demo.month.MonthChange.UpdateEvent;
 import com.example.demo.month.MonthChange.UpdateExpense;
+import com.example.demo.plan.SamplePlan;
 
 /**
  * loadMonth / saveMonth를 실제 MySQL로 확인한다. 명세서 9절의 T03, T08, T09, T12, T14 숫자를 그대로 쓴다.
- * 실제 데이터를 건드리지 않도록 테스트 전용 스키마 moneyplan_test를 쓰고, 테스트마다 비운다.
- * 실행하려면 DB_USERNAME, DB_PASSWORD 환경 변수가 필요하다.
+ * 테스트 전용 스키마 moneyplan_test를 쓰고 테스트마다 비운다 (DbTest).
  */
-@SpringBootTest(properties = "spring.datasource.url=jdbc:mysql://localhost:3306/moneyplan_test"
-        + "?createDatabaseIfNotExist=true&serverTimezone=Asia/Seoul&characterEncoding=UTF-8")
-class MonthStoreTest {
+class MonthStoreTest extends DbTest {
 
     private static final String MONTH = "2026-12";
     private static final LocalDate DEC_19 = LocalDate.of(2026, 12, 19);
@@ -52,43 +43,12 @@ class MonthStoreTest {
     @Autowired
     MonthStore store;
 
-    @Autowired
-    JdbcTemplate jdbc;
-
     /** 파트너(B)의 계산 함수. 읽기만 하고 고치지 않는다. */
     final MonthlyCalculator calculator = new MonthlyCalculator();
 
-    @BeforeEach
-    void emptyTables() {
-        for (String table : List.of("event_cuts", "expenses", "events", "savings_goals", "category_budgets",
-                "monthly_plans")) {
-            jdbc.update("DELETE FROM " + table);
-        }
-    }
-
     /** 명세서 4절 A02 예시 계획. */
     static Plan samplePlan() {
-        Map<Category, Long> last = amounts(250000, 80000, 50000, 100000, 80000, 50000, 50000);
-        Map<Category, Long> budget = amounts(230000, 80000, 40000, 80000, 60000, 50000, 60000);
-        var priority = new EnumMap<Category, Priority>(Category.class);
-        priority.put(Category.FOOD, Priority.REDUCE);
-        priority.put(Category.TRANSIT, Priority.ESSENTIAL);
-        priority.put(Category.SUBSCRIPTION, Priority.REDUCE);
-        priority.put(Category.SHOPPING, Priority.REDUCE);
-        priority.put(Category.CAFE, Priority.REDUCE);
-        priority.put(Category.DAILY, Priority.ESSENTIAL);
-        priority.put(Category.HOBBY, Priority.INCREASE);
-        Goal goal = new Goal("일본 여행", LocalDate.of(2027, 2, 2), 500000, 200000, 100000);
-        return new Plan(new Income(400000, 300000, 100000), last, priority, budget, goal);
-    }
-
-    private static Map<Category, Long> amounts(long... values) {
-        var map = new EnumMap<Category, Long>(Category.class);
-        Category[] categories = Category.values();
-        for (int i = 0; i < categories.length; i++) {
-            map.put(categories[i], values[i]);
-        }
-        return map;
+        return SamplePlan.PLAN;
     }
 
     /** 시작 상태: A02 예시를 A03으로 처음 저장한 월 (버전 1). */
