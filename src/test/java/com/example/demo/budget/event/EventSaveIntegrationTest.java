@@ -333,6 +333,27 @@ class EventSaveIntegrationTest {
 		assertThat(summary.projectedRate()).isEqualByComparingTo("60");
 	}
 
+	@ParameterizedTest
+	@CsvSource({"CUT_CAFE_FOOD,30000,210000,0", "NONE,40000,230000,-30000"})
+	void correctingAnOverrunCanCoverTheRemainingShortfallOrKeepIt(String code, long cafe, long food, long available) {
+		long id = createWithCafeCut();
+		settlementService.settle(MONTH, 2, id, new SettlementRequest(160_000, "NONE"));
+		var before = reader.loadMonth(MONTH);
+		var preview = settlements.preview(MONTH, 3, id, new SettlementPreviewRequest(150_000));
+		assertThat(preview.options()).extracting(MonthlyCalculation.Option::code)
+				.containsExactly("CUT_CAFE_FOOD", "NONE");
+		assertThat(reader.loadMonth(MONTH)).isEqualTo(before);
+
+		settlementService.settle(MONTH, 3, id, new SettlementRequest(150_000, code));
+		var after = reader.loadMonth(MONTH);
+		assertThat(after.version()).isEqualTo(4);
+		assertThat(after.events()).containsExactly(new Event(id, "약속", DATE, 120_000, 150_000L));
+		assertThat(after.plan().budget()).containsEntry(Category.CAFE, cafe).containsEntry(Category.FOOD, food);
+		assertThat(after.plan().goal()).isEqualTo(before.plan().goal());
+		assertThat(after.eventCuts()).isEqualTo(before.eventCuts());
+		assertThat(calculator.calculate(after).summary().available()).isEqualTo(available);
+	}
+
 	@Test
 	void restoresOnlyTheUnusedPartOfTheOriginalCutAcrossSettlements() {
 		long id = createWithCafeCut();

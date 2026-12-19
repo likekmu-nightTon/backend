@@ -21,6 +21,8 @@ import tools.jackson.databind.json.JsonMapper;
 import java.time.LocalDate;
 import java.util.List;
 
+import static com.example.demo.budget.Category.CAFE;
+import static com.example.demo.budget.Category.FOOD;
 import static com.example.demo.budget.web.AdjustmentException.Code.PLAN_REQUIRED;
 import static com.example.demo.budget.web.AdjustmentException.Code.STALE_VERSION;
 import static org.mockito.Mockito.*;
@@ -67,6 +69,27 @@ class SettlementControllerTest {
 		verify(settlements).updateActualAmount(MONTH, 41, 90_000);
 		verify(adjustments).updateMonthlySaving(MONTH, 110_000);
 		verifyNoMoreInteractions(settlements);
+	}
+
+	@Test
+	void appliesOnlyTheRemainingShortfallWhenCorrectingAnOverrun() throws Exception {
+		// 이 계획에는 일정 반영 전 10만 원이 남아 있어, 13만 원으로 정정하면 3만 원이 부족하다.
+		when(adjustments.loadForAdjustment(MONTH, 2)).thenReturn(snapshot(160_000L));
+		settle("{\"actualAmount\":130000,\"optionCode\":\"CUT_CAFE_FOOD\"}")
+				.andExpect(status().isOk()).andExpect(jsonPath("$.actualAmount").value(130_000));
+		verify(settlements).updateActualAmount(MONTH, 41, 130_000);
+		verify(adjustments).updateBudget(MONTH, CAFE, 50_000);
+		verify(adjustments).updateBudget(MONTH, FOOD, 210_000);
+	}
+
+	@Test
+	void rejectsCuttingAgainWhenTheSettledAmountIsUnchangedDespiteAShortfall() throws Exception {
+		when(adjustments.loadForAdjustment(MONTH, 2)).thenReturn(snapshot(150_000L));
+		settle("{\"actualAmount\":150000,\"optionCode\":\"CUT_CAFE_FOOD\"}")
+				.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INVALID_OPTION"));
+		verify(adjustments).loadForAdjustment(MONTH, 2);
+		verifyNoMoreInteractions(adjustments);
+		verifyNoInteractions(settlements);
 	}
 
 	@Test
