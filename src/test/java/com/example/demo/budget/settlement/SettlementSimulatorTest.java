@@ -4,6 +4,9 @@ import com.example.demo.budget.MonthSnapshot;
 import com.example.demo.budget.MonthSnapshot.*;
 import com.example.demo.budget.MonthlyCalculation.Option;
 import com.example.demo.budget.MonthlyCalculator;
+import com.example.demo.common.error.ApiException;
+import com.example.demo.common.error.ErrorCode;
+import com.example.demo.common.money.MoneyLimits;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -20,6 +23,7 @@ import java.util.Map;
 import static com.example.demo.budget.Category.*;
 import static com.example.demo.budget.settlement.SettlementPreviewResponse.Status.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class SettlementSimulatorTest {
 
@@ -47,6 +51,30 @@ class SettlementSimulatorTest {
 
 	private static Option option(SettlementPreviewResponse preview, String code) {
 		return preview.options().stream().filter(o -> o.code().equals(code)).findFirst().orElseThrow();
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {true, false})
+	void eventTotalOverflowPointsToActualAmountRegardlessOfOrder(boolean targetFirst) {
+		var target = new Event(41, "정산 대상", DATE, 10_000, null);
+		var other = new Event(42, "미정산", DATE, 1, null);
+		var events = targetFirst ? List.of(target, other) : List.of(other, target);
+		var snapshot = new MonthSnapshot(3, plan, List.of(), events, List.of());
+
+		assertThatThrownBy(() -> simulator.simulate(snapshot, 41, MoneyLimits.MAX_WON))
+				.isInstanceOfSatisfying(ApiException.class, e -> {
+					assertThat(e.errorCode()).isEqualTo(ErrorCode.INVALID_AMOUNT);
+					assertThat(e.field()).isEqualTo("actualAmount");
+				});
+	}
+
+	@Test
+	void unrelatedExpenseOverflowKeepsItsOwnField() {
+		var expenses = List.of(new Expense(1, DATE, CAFE, MoneyLimits.MAX_WON, ""),
+				new Expense(2, DATE, CAFE, 1, ""));
+		var snapshot = new MonthSnapshot(3, plan, expenses, month(null).events(), List.of(CUT));
+		assertThatThrownBy(() -> simulator.simulate(snapshot, 41, 10_000))
+				.isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.field()).isEqualTo("amount"));
 	}
 
 	@Test
