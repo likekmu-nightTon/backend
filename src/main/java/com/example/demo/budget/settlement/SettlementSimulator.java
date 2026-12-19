@@ -33,7 +33,6 @@ class SettlementSimulator {
 		var status = difference > 0 ? UNDER : difference == 0 ? EXACT : OVER;
 		long previous = event.actualAmount() == null ? event.expectedAmount() : event.actualAmount();
 		long released = previous - actualAmount;
-		long before = calculator.calculate(snapshot).summary().available();
 
 		var events = new ArrayList<>(snapshot.events());
 		events.set(events.indexOf(event), new Event(eventId, event.title(), event.date(), event.expectedAmount(), actualAmount));
@@ -41,6 +40,8 @@ class SettlementSimulator {
 		try {
 			var result = calculator.calculate(changed);
 			long available = result.summary().available();
+			// 기존 합계가 잘못된 경우에도 정정 후의 잔액에서 직전 잔액을 역산할 수 있다.
+			Long before = previousAvailable(available, released);
 			long shortfall = Math.negateExact(Math.min(available, 0));
 			long distributable = Math.max(0, Math.min(difference, Math.min(released, available)));
 			// 정산액을 낮춰도 예상액을 넘으면 남은 부족액에 대한 절감안을 제시한다. 같은 금액은 재배분하지 않는다.
@@ -51,6 +52,15 @@ class SettlementSimulator {
 					actualAmount, difference, before, available, shortfall, options);
 		} catch (ArithmeticException overflow) {
 			throw new AdjustmentException(INVALID_AMOUNT, "월별 계산이 가능한 금액을 초과했습니다.", "actualAmount");
+		}
+	}
+
+	private static Long previousAvailable(long available, long released) {
+		try {
+			return Math.subtractExact(available, released);
+		} catch (ArithmeticException invalidHistory) {
+			// 이전 잔액 자체가 long 범위 밖이어도 정상 금액으로의 정정은 허용한다.
+			return null;
 		}
 	}
 }

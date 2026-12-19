@@ -259,7 +259,7 @@ class EventControllerTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"-1", "1.5", "\"120000\"", "9223372036854775808"})
+	@ValueSource(strings = {"-1", "1.5", "\"120000\"", "1000000000001", "9223372036854775807", "9223372036854775808"})
 	void rejectsInvalidAmounts(String amount) throws Exception {
 		create(CREATE.replace("120000", amount)).andExpect(status().is(422))
 				.andExpect(jsonPath("$.code").value("INVALID_AMOUNT"));

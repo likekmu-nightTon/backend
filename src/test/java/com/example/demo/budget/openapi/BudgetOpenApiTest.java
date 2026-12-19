@@ -1,5 +1,6 @@
 package com.example.demo.budget.openapi;
 
+import com.example.demo.common.money.MoneyLimits;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -36,6 +37,17 @@ class BudgetOpenApiTest {
 	void loadDocument() throws Exception {
 		var response = mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andReturn().getResponse();
 		document = mapper.readTree(response.getContentAsByteArray());
+	}
+
+	@Test
+	void documentsAmountLimitsAndTheUnavailableHistoricalBalance() {
+		var schemas = document.at("/components/schemas");
+		assertThat(schemas.at("/EventSaveRequest/properties/expectedAmount/maximum").asLong())
+				.isEqualTo(MoneyLimits.MAX_WON);
+		assertThat(schemas.at("/SettlementRequest/properties/actualAmount/maximum").asLong())
+				.isEqualTo(MoneyLimits.MAX_WON);
+		assertThat(schemas.at("/SettlementPreviewResponse/properties/availableBefore/type")
+				.valueStream().map(t -> t.asString()).toList()).containsExactlyInAnyOrder("integer", "null");
 	}
 
 	@Test

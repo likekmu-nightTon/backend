@@ -1,6 +1,7 @@
 package com.example.demo.budget.event;
 
 import com.example.demo.budget.web.AdjustmentException;
+import com.example.demo.common.money.MoneyLimits;
 import tools.jackson.databind.JsonNode;
 
 import java.time.LocalDate;
@@ -25,7 +26,7 @@ record EventDetails(String title, LocalDate date, long expectedAmount) {
 		if (!amount.isIntegralNumber() || !amount.canConvertToLong() || amount.longValue() < 0) {
 			throw new AdjustmentException(INVALID_AMOUNT, "예상 금액은 0원 이상의 정수로 입력해 주세요.", "expectedAmount");
 		}
-		return new EventDetails(title, date, amount.longValue());
+		return new EventDetails(title, date, MoneyLimits.check(amount.longValue(), "expectedAmount"));
 	}
 
 	private static LocalDate readDate(String month, JsonNode value) {

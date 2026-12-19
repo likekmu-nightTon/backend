@@ -1,6 +1,7 @@
 package com.example.demo.budget.plan;
 
 import com.example.demo.budget.Category;
+import com.example.demo.common.money.MoneyLimits;
 import org.springframework.stereotype.Service;
 
 import java.util.EnumMap;
@@ -28,6 +29,9 @@ public class PlanPreviewService {
 				budget.put(category, amount);
 				lastTotal = Math.addExact(lastTotal, last);
 				budgetTotal = Math.addExact(budgetTotal, amount);
+				if (lastTotal > MoneyLimits.MAX_WON || budgetTotal > MoneyLimits.MAX_WON) {
+					throw new PlanPreviewException("INVALID_AMOUNT", "월별 금액 범위는 최대 1조 원입니다.", "last");
+				}
 			} catch (ArithmeticException overflow) {
 				throw new PlanPreviewException("INVALID_AMOUNT", "계산 가능한 금액 범위를 초과했습니다.", "last");
 			}

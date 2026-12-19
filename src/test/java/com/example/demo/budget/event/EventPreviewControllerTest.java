@@ -88,7 +88,7 @@ class EventPreviewControllerTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"-1", "1.2", "\"100\"", "true", "9223372036854775808"})
+	@ValueSource(strings = {"-1", "1.2", "\"100\"", "true", "1000000000001", "9223372036854775807", "9223372036854775808"})
 	void rejectsInvalidAmounts(String amount) throws Exception {
 		preview(CREATE.replace("120000", amount)).andExpect(status().is(422))
 				.andExpect(jsonPath("$.code").value("INVALID_AMOUNT"))

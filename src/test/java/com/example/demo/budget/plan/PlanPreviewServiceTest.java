@@ -2,6 +2,7 @@ package com.example.demo.budget.plan;
 
 import com.example.demo.budget.Category;
 import com.example.demo.budget.MonthSnapshot.Priority;
+import com.example.demo.common.money.MoneyLimits;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -65,6 +66,12 @@ class PlanPreviewServiceTest {
 		var result = service.preview(uniform(5_000, REDUCE));
 		assertThat(result.budget()).containsEntry(CAFE, 0L);
 		assertThat(result.budgetTotal()).isZero();
+	}
+
+	@Test
+	void rejectsAPlanWhoseIncreaseWouldExceedTheMonthlyLimit() {
+		assertThatThrownBy(() -> service.preview(uniform(MoneyLimits.MAX_WON / 7, INCREASE)))
+				.isInstanceOf(PlanPreviewException.class);
 	}
 
 	@Test
