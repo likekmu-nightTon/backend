@@ -43,6 +43,26 @@ class PlanExpenseOpenApiTest extends DbTest {
 		document = mapper.readTree(response.getContentAsByteArray());
 	}
 
+	@ParameterizedTest
+	@ValueSource(strings = {"목표 있음", "목표 없음"})
+	void homeSummaryMatchesNullableGoalMetrics(String example) throws Exception {
+		var plan = body("/plan", "put").path("examples").path(example).path("value");
+		send(put(BASE + "/plan", MONTH), 0, plan, 200);
+		var summary = read("/home").path("summary");
+		if (example.equals("목표 없음")) {
+			for (var field : List.of("daysLeft", "currentRate", "projectedRate")) {
+				assertThat(summary.path(field).isNull()).as(field).isTrue();
+			}
+		} else {
+			assertThat(summary.path("daysLeft").isIntegralNumber()).isTrue();
+			assertThat(summary.path("currentRate").isNumber()).isTrue();
+			assertThat(summary.path("projectedRate").isNumber()).isTrue();
+		}
+		assertNullableType("Summary", "daysLeft", "integer");
+		assertNullableType("Summary", "currentRate", "number");
+		assertNullableType("Summary", "projectedRate", "number");
+	}
+
 	@Test
 	void documentsPlanAndExpenseFieldsInsteadOfJsonNode() {
 		var schemas = document.at("/components/schemas");
@@ -103,6 +123,11 @@ class PlanExpenseOpenApiTest extends DbTest {
 				.andExpect(status().isOk()).andExpect(content().json(expected.toString(), JsonCompareMode.STRICT));
 	}
 
+	private JsonNode read(String path) throws Exception {
+		var response = mvc.perform(get(BASE + path, MONTH)).andExpect(status().isOk()).andReturn().getResponse();
+		return mapper.readTree(response.getContentAsByteArray());
+	}
+
 	private JsonNode send(MockHttpServletRequestBuilder request, long version, JsonNode body, int statusCode) throws Exception {
 		var response = mvc.perform(request.header("X-Plan-Version", version).contentType(MediaType.APPLICATION_JSON)
 						.content(body.toString())).andExpect(status().is(statusCode)).andReturn().getResponse();
@@ -123,6 +148,14 @@ class PlanExpenseOpenApiTest extends DbTest {
 		assertThat(body(path, method).at("/schema/$ref").asString()).isEqualTo("#/components/schemas/" + schema);
 		assertThat(operation.path("parameters")).anyMatch(p -> "X-Plan-Version".equals(p.path("name").asString())
 				&& "header".equals(p.path("in").asString()) && p.path("required").asBoolean());
+	}
+
+	private void assertNullableType(String model, String field, String type) {
+		var property = document.at("/components/schemas/" + model + "/properties/" + field);
+		assertThat(strings(property.path("type"))).as("%s.%s", model, field).containsExactlyInAnyOrder(type, "null");
+		if (type.equals("integer")) {
+			assertThat(property.path("format").asString()).isEqualTo("int64");
+		}
 	}
 
 	private static void assertAmount(JsonNode schema, long minimum) {

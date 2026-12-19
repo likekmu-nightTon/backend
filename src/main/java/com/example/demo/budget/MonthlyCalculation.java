@@ -20,8 +20,11 @@ public record MonthlyCalculation(Summary summary, List<CategoryBalance> categori
 			long eventCost,
 			long actualSpent,
 			long available,
+			@Schema(types = {"integer", "null"}, format = "int64", description = "목표일까지 남은 일수. 저축 목표가 없으면 null")
 			Long daysLeft,
+			@Schema(types = {"number", "null"}, description = "현재 달성률(%). 저축 목표가 없으면 null")
 			BigDecimal currentRate,
+			@Schema(types = {"number", "null"}, description = "이번 달 저축 후 예상 달성률(%). 저축 목표가 없으면 null")
 			BigDecimal projectedRate
 	) {}
 
