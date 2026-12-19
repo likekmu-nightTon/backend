@@ -5,6 +5,9 @@ import com.example.demo.budget.event.EventController;
 import com.example.demo.budget.event.EventPreviewController;
 import com.example.demo.budget.settlement.SettlementController;
 import com.example.demo.budget.settlement.SettlementPreviewController;
+import com.example.demo.common.error.ApiException;
+import com.example.demo.common.error.ErrorCode;
+import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +19,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import static com.example.demo.budget.web.AdjustmentException.Code.*;
 
+@Order(0)
 @RestControllerAdvice(assignableTypes = {AdjustmentController.class, EventPreviewController.class, EventController.class,
 		SettlementPreviewController.class, SettlementController.class})
 class AdjustmentExceptionHandler {
@@ -24,6 +28,21 @@ class AdjustmentExceptionHandler {
 	ResponseEntity<ErrorResponse> invalidAdjustment(AdjustmentException exception) {
 		return ResponseEntity.status(exception.code().status)
 				.body(new ErrorResponse(exception.code().name(), exception.getMessage(), exception.field));
+	}
+
+	// 공통 저장소에서 발생한 오류에도 B API의 기존 입력 필드와 저장 실패 메시지를 유지한다.
+	@ExceptionHandler(ApiException.class)
+	ResponseEntity<ErrorResponse> monthError(ApiException exception) {
+		var code = exception.errorCode();
+		String field = switch (code) {
+			case STALE_VERSION -> MonthRequest.VERSION_HEADER;
+			case NOT_FOUND -> "eventId";
+			case INVALID_OPTION -> "optionCode";
+			default -> exception.field();
+		};
+		var body = code == ErrorCode.SAVE_FAILED
+				? saveFailed() : new ErrorResponse(code.name(), exception.getMessage(), field);
+		return ResponseEntity.status(code.status()).body(body);
 	}
 
 	@ExceptionHandler(HttpMessageNotReadableException.class)

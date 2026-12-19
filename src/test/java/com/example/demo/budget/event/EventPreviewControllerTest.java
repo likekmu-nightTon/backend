@@ -3,7 +3,7 @@ package com.example.demo.budget.event;
 import com.example.demo.budget.MonthSnapshot;
 import com.example.demo.budget.MonthSnapshot.Event;
 import com.example.demo.budget.MonthlyCalculator;
-import com.example.demo.budget.persistence.MonthSnapshotReader;
+import com.example.demo.month.MonthStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -44,7 +44,7 @@ class EventPreviewControllerTest {
 	private MockMvc mvc;
 
 	@MockitoBean
-	private MonthSnapshotReader reader;
+	private MonthStore store;
 
 	private MonthSnapshot month;
 
@@ -62,7 +62,7 @@ class EventPreviewControllerTest {
 
 	@Test
 	void createReturnsPreviewAndOptionFieldsWithoutSaving() throws Exception {
-		when(reader.loadMonth(MONTH)).thenReturn(month);
+		when(store.loadMonth(MONTH)).thenReturn(month);
 		preview(CREATE).andExpect(status().isOk()).andExpect(content().json("""
 				{"version":1,"status":"OVER_BUDGET","availableBefore":100000,
 				 "availableBeforeAdjustment":-20000,"shortfall":20000,
@@ -73,14 +73,14 @@ class EventPreviewControllerTest {
 				     "savingDelta":0,"expectedDelta":0,"availableAfter":0,"projectedRateAfter":60},
 				    {"code":"REDUCE_SAVING","savingDelta":-20000,"projectedRateAfter":56}]}
 				"""));
-		verify(reader).loadMonth(MONTH);
-		verifyNoMoreInteractions(reader);
+		verify(store).loadMonth(MONTH);
+		verifyNoMoreInteractions(store);
 	}
 
 	@Test
 	void updateAndDeleteAcceptOnlyTheFieldsForTheirAction() throws Exception {
 		var event = new Event(41, "약속", LocalDate.of(2026, 12, 24), 100_000, null);
-		when(reader.loadMonth(MONTH)).thenReturn(new MonthSnapshot(1, month.plan(), List.of(), List.of(event), List.of()));
+		when(store.loadMonth(MONTH)).thenReturn(new MonthSnapshot(1, month.plan(), List.of(), List.of(event), List.of()));
 		preview(UPDATE).andExpect(status().isOk()).andExpect(jsonPath("$.availableBefore").value(0))
 				.andExpect(jsonPath("$.availableBeforeAdjustment").value(20_000));
 		preview(DELETE).andExpect(status().isOk()).andExpect(jsonPath("$.availableBeforeAdjustment").value(100_000))
@@ -93,7 +93,7 @@ class EventPreviewControllerTest {
 		preview(CREATE.replace("120000", amount)).andExpect(status().is(422))
 				.andExpect(jsonPath("$.code").value("INVALID_AMOUNT"))
 				.andExpect(jsonPath("$.field").value("expectedAmount"));
-		verifyNoInteractions(reader);
+		verifyNoInteractions(store);
 	}
 
 	@ParameterizedTest
@@ -101,7 +101,7 @@ class EventPreviewControllerTest {
 	void rejectsInvalidAndCrossMonthDates(String date) throws Exception {
 		preview(CREATE.replace("2026-12-24", date)).andExpect(status().is(422))
 				.andExpect(jsonPath("$.code").value("INVALID_DATE")).andExpect(jsonPath("$.field").value("date"));
-		verifyNoInteractions(reader);
+		verifyNoInteractions(store);
 	}
 
 	@Test
@@ -113,7 +113,7 @@ class EventPreviewControllerTest {
 				DELETE.replace("}", ",\"expectedAmount\":0}"), CREATE.replace("}", ",\"optionCode\":\"CUT_CAFE\"}"))) {
 			preview(body).andExpect(status().is(422)).andExpect(jsonPath("$.code").value("INVALID_FIELD"));
 		}
-		verifyNoInteractions(reader);
+		verifyNoInteractions(store);
 	}
 
 	@Test
@@ -125,12 +125,12 @@ class EventPreviewControllerTest {
 		mvc.perform(post(PATH, "2026-13").header("X-Plan-Version", 1).contentType(MediaType.APPLICATION_JSON).content(CREATE))
 				.andExpect(status().is(422)).andExpect(jsonPath("$.field").value("month"));
 		preview("{").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
-		verifyNoInteractions(reader);
+		verifyNoInteractions(store);
 	}
 
 	@Test
 	void distinguishesMissingPlanStaleVersionAndUnknownEvent() throws Exception {
-		when(reader.loadMonth(MONTH)).thenReturn(new MonthSnapshot(0, null, List.of(), List.of(), List.of()))
+		when(store.loadMonth(MONTH)).thenReturn(new MonthSnapshot(0, null, List.of(), List.of(), List.of()))
 				.thenReturn(new MonthSnapshot(2, month.plan(), List.of(), List.of(), List.of()))
 				.thenReturn(month);
 		preview(CREATE).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PLAN_REQUIRED"));
@@ -142,7 +142,7 @@ class EventPreviewControllerTest {
 	@Test
 	void evenZeroSettlementsLockTheExpectedAmount() throws Exception {
 		var event = new Event(41, "약속", LocalDate.of(2026, 12, 24), 80_000, 0L);
-		when(reader.loadMonth(MONTH)).thenReturn(new MonthSnapshot(1, month.plan(), List.of(), List.of(event), List.of()));
+		when(store.loadMonth(MONTH)).thenReturn(new MonthSnapshot(1, month.plan(), List.of(), List.of(event), List.of()));
 		preview(UPDATE).andExpect(status().isOk()).andExpect(jsonPath("$.availableBeforeAdjustment").value(100_000));
 		preview(UPDATE.replace("80000", "90000")).andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("SETTLED_EVENT"));

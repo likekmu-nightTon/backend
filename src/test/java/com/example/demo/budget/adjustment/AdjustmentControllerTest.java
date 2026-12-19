@@ -3,8 +3,11 @@ package com.example.demo.budget.adjustment;
 import com.example.demo.budget.MonthSnapshot;
 import com.example.demo.budget.MonthSnapshot.Expense;
 import com.example.demo.budget.MonthlyCalculator;
-import com.example.demo.budget.persistence.AdjustmentRepository;
-import com.example.demo.budget.web.AdjustmentException;
+import com.example.demo.common.error.ApiException;
+import com.example.demo.common.error.ErrorCode;
+import com.example.demo.month.MonthChange.ChangeBudget;
+import com.example.demo.month.MonthStore;
+import com.example.demo.month.SaveResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -12,7 +15,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -23,7 +25,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static com.example.demo.budget.Category.*;
-import static com.example.demo.budget.web.AdjustmentException.Code.*;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -42,7 +44,7 @@ class AdjustmentControllerTest {
 	private MockMvc mvc;
 
 	@MockitoBean
-	private AdjustmentRepository repository;
+	private MonthStore store;
 
 	private MonthSnapshot.Plan plan;
 
@@ -56,8 +58,8 @@ class AdjustmentControllerTest {
 	private void spending(long cafe, long food) {
 		var date = LocalDate.of(2026, 12, 19);
 		var expenses = List.of(new Expense(1, date, CAFE, cafe, "카페"), new Expense(2, date, FOOD, food, "식비"));
-		when(repository.loadForAdjustment(MONTH, 3))
-				.thenReturn(new MonthSnapshot(4, plan, expenses, List.of(), List.of()));
+		when(store.loadMonth(MONTH)).thenReturn(new MonthSnapshot(3, plan, expenses, List.of(), List.of()));
+		when(store.saveMonth(eq(MONTH), eq(3L), anyList())).thenReturn(new SaveResult(4, null));
 	}
 
 	private ResultActions apply(String body) throws Exception {
@@ -69,10 +71,9 @@ class AdjustmentControllerTest {
 	void cutFoodMovesOnlyTheExcessAndReturnsOneNewVersion() throws Exception {
 		spending(70_000, 150_000);
 		apply(CUT).andExpect(status().isOk()).andExpect(content().json("{\"version\":4}"));
-		verify(repository).loadForAdjustment(MONTH, 3);
-		verify(repository).updateBudget(MONTH, FOOD, 220_000);
-		verify(repository).updateBudget(MONTH, CAFE, 70_000);
-		verifyNoMoreInteractions(repository);
+		verify(store).loadMonth(MONTH);
+		verifyTransfer(10_000);
+		verifyNoMoreInteractions(store);
 	}
 
 	@Test
@@ -81,17 +82,21 @@ class AdjustmentControllerTest {
 		apply("""
 				{"category":"CAFE","optionCode":"USE_AVAILABLE"}
 				""").andExpect(status().isOk()).andExpect(jsonPath("$.version").value(4));
-		verify(repository).loadForAdjustment(MONTH, 3);
-		verify(repository).updateBudget(MONTH, CAFE, 70_000);
-		verifyNoMoreInteractions(repository);
+		verify(store).loadMonth(MONTH);
+		verify(store).saveMonth(MONTH, 3, List.of(new ChangeBudget(CAFE, 10_000)));
+		verifyNoMoreInteractions(store);
 	}
 
 	@Test
 	void recomputesExcessFromTheLatestExpenses() throws Exception {
 		spending(78_000, 150_000);
 		apply(CUT).andExpect(status().isOk());
-		verify(repository).updateBudget(MONTH, FOOD, 212_000);
-		verify(repository).updateBudget(MONTH, CAFE, 78_000);
+		verifyTransfer(18_000);
+	}
+
+	private void verifyTransfer(long amount) {
+		verify(store).saveMonth(eq(MONTH), eq(3L), assertArg(changes -> assertThat(changes)
+				.containsExactlyInAnyOrder(new ChangeBudget(FOOD, -amount), new ChangeBudget(CAFE, amount))));
 	}
 
 	@Test
@@ -117,23 +122,23 @@ class AdjustmentControllerTest {
 		apply(body).andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("INVALID_OPTION"))
 				.andExpect(jsonPath("$.field").value("optionCode"));
-		verify(repository, never()).updateBudget(anyString(), any(), anyLong());
+		verify(store, never()).saveMonth(anyString(), anyLong(), anyList());
 	}
 
 	@Test
 	void versionConflictAndMissingPlanAreDistinct() throws Exception {
-		when(repository.loadForAdjustment(MONTH, 3))
-				.thenThrow(new AdjustmentException(STALE_VERSION, "버전 충돌", "X-Plan-Version"))
-				.thenThrow(new AdjustmentException(PLAN_REQUIRED, "계획 없음", null));
+		when(store.loadMonth(MONTH))
+				.thenReturn(new MonthSnapshot(4, plan, List.of(), List.of(), List.of()))
+				.thenReturn(new MonthSnapshot(0, null, List.of(), List.of(), List.of()));
 		apply(CUT).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("STALE_VERSION"));
 		apply(CUT).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PLAN_REQUIRED"));
-		verify(repository, never()).updateBudget(anyString(), any(), anyLong());
+		verify(store, never()).saveMonth(anyString(), anyLong(), anyList());
 	}
 
 	@Test
 	void reportsDatabaseFailureWithoutReturningInternalDetails() throws Exception {
 		spending(70_000, 150_000);
-		doThrow(new DataIntegrityViolationException("SQL")).when(repository).updateBudget(MONTH, CAFE, 70_000);
+		when(store.saveMonth(eq(MONTH), eq(3L), anyList())).thenThrow(new ApiException(ErrorCode.SAVE_FAILED));
 		apply(CUT).andExpect(status().isInternalServerError())
 				.andExpect(jsonPath("$.code").value("SAVE_FAILED"))
 				.andExpect(jsonPath("$.message").value("예산 조정에 실패했습니다. 다시 시도해 주세요."));
@@ -145,7 +150,7 @@ class AdjustmentControllerTest {
 			"{\"category\":\"CAFE\",\"optionCode\":\"CUT_FOOD\",\"budgetDelta\":{\"CAFE\":90000}}"})
 	void rejectsInvalidFieldsAndClientSpecifiedAmounts(String body) throws Exception {
 		apply(body).andExpect(status().is(422)).andExpect(jsonPath("$.code").value("INVALID_FIELD"));
-		verifyNoInteractions(repository);
+		verifyNoInteractions(store);
 	}
 
 	@ParameterizedTest
@@ -153,7 +158,7 @@ class AdjustmentControllerTest {
 	void rejectsInvalidVersion(String value) throws Exception {
 		mvc.perform(post(PATH, MONTH).header("X-Plan-Version", value).contentType(MediaType.APPLICATION_JSON).content(CUT))
 				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
-		verifyNoInteractions(repository);
+		verifyNoInteractions(store);
 	}
 
 	@Test
@@ -163,6 +168,6 @@ class AdjustmentControllerTest {
 		apply("{").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
 		mvc.perform(post(PATH, "2026-13").header("X-Plan-Version", 3).contentType(MediaType.APPLICATION_JSON).content(CUT))
 				.andExpect(status().is(422)).andExpect(jsonPath("$.code").value("INVALID_DATE"));
-		verifyNoInteractions(repository);
+		verifyNoInteractions(store);
 	}
 }
