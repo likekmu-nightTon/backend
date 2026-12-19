@@ -5,7 +5,7 @@ import org.springframework.stereotype.Repository;
 
 import static com.example.demo.budget.AdjustmentException.Code.*;
 
-/** 공통 월별 저장 기능(#11)과 통합하기 전까지 B02·B04에서 공유하는 버전 검사와 예산 변경. */
+/** 공통 월별 저장 기능(#11)과 통합하기 전까지 예산 조정과 일정 저장에서 공유하는 버전 검사와 예산 변경. */
 @Repository
 class AdjustmentRepository {
 

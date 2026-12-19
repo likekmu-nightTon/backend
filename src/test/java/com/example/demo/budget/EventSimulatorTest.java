@@ -130,7 +130,7 @@ class EventSimulatorTest {
 		var edited = simulator.simulate(month, update(80_000));
 		assertThat(edited.availableBefore()).isEqualTo(100_000 - actual);
 		assertThat(edited.availableBeforeAdjustment()).isEqualTo(edited.availableBefore());
-		assertThat(edited.options()).extracting(Option::code).doesNotContain("LOWER_EXPECTED");
+		assertThat(edited.options()).isEmpty();
 		assertThat(simulator.simulate(month, delete()).availableBeforeAdjustment()).isEqualTo(100_000);
 	}
 

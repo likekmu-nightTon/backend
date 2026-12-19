@@ -38,12 +38,32 @@ class EventRepository {
 		return id.longValue();
 	}
 
-	void insertCut(String month, long eventId, Category category, long amount) {
-		int inserted = jdbc.update("""
+	void update(String month, long eventId, String title, LocalDate date, long expectedAmount, boolean settled) {
+		int updated;
+		if (settled) {
+			updated = jdbc.update("""
+					UPDATE events SET title = ?, event_date = ?
+					WHERE `month` = ? AND event_id = ? AND actual_amount IS NOT NULL
+					""", title, date, month, eventId);
+		} else {
+			updated = jdbc.update("""
+					UPDATE events SET title = ?, event_date = ?, expected_amount = ?
+					WHERE `month` = ? AND event_id = ? AND actual_amount IS NULL
+					""", title, date, expectedAmount, month, eventId);
+		}
+		if (updated != 1) {
+			throw new AdjustmentException(SAVE_FAILED, "일정을 수정할 수 없습니다.", null);
+		}
+	}
+
+	void accumulateCut(String month, long eventId, Category category, long amount) {
+		// 같은 일정·항목이면 새 감액분만 더하고 이미 복구한 금액은 유지한다.
+		int affected = jdbc.update("""
 				INSERT INTO event_cuts (`month`, event_id, category, cut_amount)
 				VALUES (?, ?, ?, ?)
-				""", month, eventId, category.name(), amount);
-		if (inserted != 1) {
+				ON DUPLICATE KEY UPDATE cut_amount = cut_amount + ?
+				""", month, eventId, category.name(), amount, amount);
+		if (affected < 1) {
 			throw new AdjustmentException(SAVE_FAILED, "일정의 예산 감액 내역을 저장할 수 없습니다.", null);
 		}
 	}

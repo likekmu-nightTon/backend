@@ -23,35 +23,56 @@ public class EventService {
 	}
 
 	@Transactional
-	public EventResponse create(String month, long expectedVersion, EventCreateRequest request) {
+	public EventResponse create(String month, long expectedVersion, EventSaveRequest request) {
+		return save(month, expectedVersion, null, request);
+	}
+
+	@Transactional
+	public EventResponse update(String month, long expectedVersion, long eventId, EventSaveRequest request) {
+		return save(month, expectedVersion, eventId, request);
+	}
+
+	private EventResponse save(String month, long expectedVersion, Long eventId, EventSaveRequest request) {
 		// 월 행을 잠근 뒤 최신 상태에서 선택지를 다시 계산한다. 실패하면 버전 증가도 함께 롤백된다.
 		MonthSnapshot snapshot = adjustments.loadForAdjustment(month, expectedVersion);
-		var preview = simulator.simulate(snapshot, request.toPreview());
-		var selected = selectOption(preview, request.optionCode());
+		var simulation = simulator.evaluate(snapshot, request.toPreview(eventId));
+		var selected = selectOption(simulation, request.optionCode());
 
 		// LOWER_EXPECTED도 원래 입력한 금액에 서버의 조정값을 한 번만 적용한다.
 		long expected = Math.addExact(request.expectedAmount(), selected.map(Option::expectedDelta).orElse(0L));
-		long eventId = events.insert(month, request.title(), request.date(), expected);
-		selected.ifPresent(option -> applyOption(month, eventId, snapshot.plan(), option));
-		return new EventResponse(snapshot.version(), eventId);
+		long savedId;
+		if (eventId == null) {
+			savedId = events.insert(month, request.title(), request.date(), expected);
+		} else {
+			events.update(month, eventId, request.title(), request.date(), expected, simulation.settled());
+			savedId = eventId;
+		}
+		selected.ifPresent(option -> applyOption(month, savedId, snapshot.plan(), option));
+		return new EventResponse(snapshot.version(), savedId);
 	}
 
-	private static Optional<Option> selectOption(EventPreviewResponse preview, String code) {
-		if (preview.shortfall() == 0 && "NONE".equals(code)) {
-			return Optional.empty();
+	private static Optional<Option> selectOption(EventSimulator.Simulation simulation, String code) {
+		var preview = simulation.preview();
+		if (simulation.settled() || preview.shortfall() == 0) {
+			if ("NONE".equals(code)) {
+				return Optional.empty();
+			}
+		} else {
+			var selected = preview.options().stream()
+					.filter(option -> option.code().equals(code) && option.availableAfter() >= 0)
+					.findFirst();
+			if (selected.isPresent()) {
+				return selected;
+			}
 		}
-		return Optional.of(preview.options().stream()
-				.filter(option -> option.code().equals(code) && option.availableAfter() >= 0)
-				.findFirst()
-				.orElseThrow(() -> new AdjustmentException(INVALID_OPTION,
-						"현재 예산에서 적용할 수 없는 선택지입니다. 다시 미리보기해 주세요.", "optionCode")));
+		throw new AdjustmentException(INVALID_OPTION, "현재 예산에서 적용할 수 없는 선택지입니다. 다시 미리보기해 주세요.", "optionCode");
 	}
 
 	private void applyOption(String month, long eventId, Plan plan, Option option) {
 		option.budgetDelta().forEach((category, delta) -> {
 			long amount = Math.addExact(plan.budget().get(category), delta);
 			adjustments.updateBudget(month, category, amount);
-			events.insertCut(month, eventId, category, Math.negateExact(delta));
+			events.accumulateCut(month, eventId, category, Math.negateExact(delta));
 		});
 		if (option.savingDelta() != 0) {
 			long saving = Math.addExact(plan.goal().monthlySaving(), option.savingDelta());

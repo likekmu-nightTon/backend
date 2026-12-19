@@ -1,5 +1,6 @@
 package com.example.demo.budget;
 
+import com.example.demo.budget.MonthSnapshot.Event;
 import com.example.demo.budget.MonthSnapshot.Expense;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,7 @@ import static com.example.demo.budget.AdjustmentException.Code.*;
 import static com.example.demo.budget.Category.CAFE;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(EventController.class)
@@ -33,6 +35,9 @@ class EventControllerTest {
 	private static final LocalDate DATE = LocalDate.of(2026, 12, 24);
 	private static final String CREATE = """
 			{"title":"  크리스마스 약속  ","date":"2026-12-24","expectedAmount":120000,"optionCode":"CUT_CAFE"}
+			""";
+	private static final String UPDATE = """
+			{"title":"크리스마스 저녁","date":"2026-12-25","expectedAmount":100000,"optionCode":"NONE"}
 			""";
 
 	@Autowired
@@ -63,6 +68,88 @@ class EventControllerTest {
 				.contentType(MediaType.APPLICATION_JSON).content(body));
 	}
 
+	private ResultActions update(String id, String body) throws Exception {
+		return mvc.perform(put(PATH + "/{eventId}", MONTH, id).header("X-Plan-Version", 2)
+				.contentType(MediaType.APPLICATION_JSON).content(body));
+	}
+
+	private void givenEvent(Long actual) {
+		var previous = new Event(41, "약속", DATE, 100_000, actual);
+		when(adjustments.loadForAdjustment(MONTH, 2))
+				.thenReturn(new MonthSnapshot(3, plan, List.of(), List.of(previous), List.of()));
+	}
+
+	@Test
+	void updateReturnsTheSameIdAndAppliesOnlyTheAdditionalCost() throws Exception {
+		givenEvent(null);
+		var body = UPDATE.replace("100000", "120000").replace("NONE", "CUT_CAFE");
+		update("41", body).andExpect(status().isOk()).andExpect(jsonPath("$.version").value(3))
+				.andExpect(jsonPath("$.eventId").value(41));
+		verify(adjustments).loadForAdjustment(MONTH, 2);
+		verify(events).update(MONTH, 41, "크리스마스 저녁", DATE.plusDays(1), 120_000, false);
+		verify(adjustments).updateBudget(MONTH, CAFE, 40_000);
+		verify(events).accumulateCut(MONTH, 41, CAFE, 20_000);
+		verifyNoMoreInteractions(events, adjustments);
+	}
+
+	@Test
+	void rejectsWrongIdOrInapplicableOptionsBeforeWriting() throws Exception {
+		givenEvent(null);
+		update("42", UPDATE).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
+		update("41", UPDATE.replace("100000", "120000")).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("INVALID_OPTION"));
+		update("41", UPDATE.replace("NONE", "CUT_SHOPPING")).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("INVALID_OPTION"));
+		verifyNoInteractions(events);
+	}
+
+	@ParameterizedTest
+	@ValueSource(longs = {0, 90_000, 120_000})
+	void settledEventOnlyAllowsMetadataChangesEvenIfOverBudget(long actual) throws Exception {
+		givenEvent(actual);
+		update("41", UPDATE).andExpect(status().isOk()).andExpect(jsonPath("$.eventId").value(41));
+		update("41", UPDATE.replace("100000", "120000")).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("SETTLED_EVENT"))
+				.andExpect(jsonPath("$.field").value("expectedAmount"));
+		update("41", UPDATE.replace("NONE", "CUT_CAFE")).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("INVALID_OPTION"));
+		verify(events).update(MONTH, 41, "크리스마스 저녁", DATE.plusDays(1), 100_000, true);
+		verify(adjustments, times(3)).loadForAdjustment(MONTH, 2);
+		verifyNoMoreInteractions(events, adjustments);
+	}
+
+	@Test
+	void staleUpdateMakesNoEventChanges() throws Exception {
+		when(adjustments.loadForAdjustment(MONTH, 2))
+				.thenThrow(new AdjustmentException(STALE_VERSION, "버전 충돌", "X-Plan-Version"));
+		update("41", UPDATE).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("STALE_VERSION"));
+		verifyNoInteractions(events);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {"0", "-1", "1.5", "abc", "9223372036854775808"})
+	void requiresPositiveEventId(String id) throws Exception {
+		update(id, UPDATE).andExpect(status().is(422)).andExpect(jsonPath("$.field").value("eventId"));
+		verifyNoInteractions(adjustments, events);
+	}
+
+	@Test
+	void rejectsInvalidUpdateBodyAndMissingHeader() throws Exception {
+		mvc.perform(put(PATH + "/41", MONTH).contentType(MediaType.APPLICATION_JSON).content(UPDATE))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.field").value("X-Plan-Version"));
+		update("41", UPDATE.replace("2026-12-25", "2027-01-01")).andExpect(status().is(422))
+				.andExpect(jsonPath("$.code").value("INVALID_DATE"));
+		update("41", UPDATE.replace("크리스마스 저녁", "  ")).andExpect(status().is(422))
+				.andExpect(jsonPath("$.field").value("title"));
+		update("41", UPDATE.replace("100000", "-1")).andExpect(status().is(422))
+				.andExpect(jsonPath("$.code").value("INVALID_AMOUNT"));
+		for (String extra : List.of("\"actualAmount\":0", "\"eventId\":42", "\"savingDelta\":-10000")) {
+			update("41", UPDATE.replace("}", "," + extra + "}")).andExpect(status().is(422))
+					.andExpect(jsonPath("$.code").value("INVALID_FIELD"));
+		}
+		verifyNoInteractions(adjustments, events);
+	}
+
 	@Test
 	void createsEventWithTrimmedTitleAndUsesServerCalculatedCut() throws Exception {
 		givenExpenses();
@@ -72,7 +159,7 @@ class EventControllerTest {
 		verify(adjustments).loadForAdjustment(MONTH, 1);
 		verify(events).insert(MONTH, "크리스마스 약속", DATE, 120_000);
 		verify(adjustments).updateBudget(MONTH, CAFE, 40_000);
-		verify(events).insertCut(MONTH, 41, CAFE, 20_000);
+		verify(events).accumulateCut(MONTH, 41, CAFE, 20_000);
 		verifyNoMoreInteractions(events, adjustments);
 	}
 
@@ -116,7 +203,7 @@ class EventControllerTest {
 	void reportsStorageErrorsWithoutExposingSql() throws Exception {
 		givenExpenses();
 		when(events.insert(MONTH, "크리스마스 약속", DATE, 120_000)).thenReturn(41L);
-		doThrow(new DataIntegrityViolationException("SQL")).when(events).insertCut(MONTH, 41, CAFE, 20_000);
+		doThrow(new DataIntegrityViolationException("SQL")).when(events).accumulateCut(MONTH, 41, CAFE, 20_000);
 		create(CREATE).andExpect(status().isInternalServerError()).andExpect(jsonPath("$.code").value("SAVE_FAILED"))
 				.andExpect(jsonPath("$.message").value("예산 조정에 실패했습니다. 다시 시도해 주세요."));
 	}
