@@ -31,6 +31,8 @@ final class BudgetRequestSchemas {
 			required(last, category.name(), amount("지난달 지출액(원)"));
 			required(priority, category.name(), choices(MonthSnapshot.Priority.values()));
 		}
+		planKeys(last);
+		planKeys(priority);
 		var plan = new ObjectSchema();
 		plan.addProperty("last", last);
 		plan.addProperty("priority", priority);
@@ -48,6 +50,12 @@ final class BudgetRequestSchemas {
 		var single = new ObjectSchema();
 		single.setRequired(List.of("optionCode"));
 		adjustment.addProperty("allocations", new ArraySchema().items(part).minItems(1));
+		var leftover = new ObjectSchema();
+		required(leftover, "type", choices(com.example.demo.budget.adjustment.AdjustmentRequest.Destination.values()));
+		leftover.addProperty("goalId", new IntegerSchema().format("int64").minimum(BigDecimal.ONE));
+		leftover.addProperty("category", choices(Category.values()));
+		leftover.setDescription("총 감액이 초과액보다 클 때 필수. GOAL은 goalId, CATEGORY는 category, AVAILABLE은 type만 입력합니다.");
+		adjustment.addProperty("leftover", leftover);
 		var split = new ObjectSchema();
 		split.setRequired(List.of("allocations"));
 		adjustment.addOneOfItem(single);
@@ -88,6 +96,7 @@ final class BudgetRequestSchemas {
 			required(budget, category.name(), amount("이번 달 예산(원)"));
 		}
 
+		planKeys(budget);
 		var goal = new ObjectSchema();
 		goal.setTypes(Set.of("object", "null"));
 		goal.setDescription("목표가 없으면 필드를 생략하지 말고 null을 보냅니다.");
@@ -140,7 +149,19 @@ final class BudgetRequestSchemas {
 		schema.addProperty("googleEventId", new StringSchema().maxLength(1024).description("가져온 Google 일정 식별자"));
 		required(schema, "title", new StringSchema().minLength(1).maxLength(100).description("일정명"));
 		required(schema, "date", new StringSchema().format("date").description("요청한 월의 날짜(YYYY-MM-DD)"));
-		required(schema, "expectedAmount", amount("예상 지출액(원)"));
+		var estimate = amount("미입력은 null, 0원은 비용 없는 일정. 수정 시 생략하면 기존 값 유지");
+		estimate.setTypes(Set.of("integer", "null"));
+		schema.addProperty("expectedAmount", estimate);
+	}
+
+	private static void planKeys(ObjectSchema map) {
+		map.setRequired(List.of("FOOD", "TRANSIT", "SUBSCRIPTION", "SHOPPING", "DAILY", "HOBBY"));
+		map.setDescription("공통 6항목과 CAFE 또는 SOCIAL 중 하나 이상. last, priority, budget의 구성이 같아야 합니다.");
+		for (var key : List.of("CAFE", "SOCIAL")) {
+			var branch = new ObjectSchema();
+			branch.setRequired(List.of(key));
+			map.addAnyOfItem(branch);
+		}
 	}
 
 	private static Schema<?> amount(String description) {

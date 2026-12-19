@@ -51,6 +51,21 @@ class BudgetOpenApiTest {
 	}
 
 	@Test
+	void documentsOptionalEstimatesCategoryDeficitsAndSurplusDestinations() {
+		var schemas = document.at("/components/schemas");
+		assertThat(schemas.at("/EventSaveRequest/required").valueStream().map(JsonNode::asString))
+				.doesNotContain("expectedAmount");
+		for (String path : new String[]{"/EventSaveRequest/properties/expectedAmount",
+				"/SettlementPreviewResponse/properties/expectedAmount", "/SettlementPreviewResponse/properties/difference"}) {
+			assertThat(schemas.at(path + "/type").valueStream().map(JsonNode::asString))
+					.containsExactlyInAnyOrder("integer", "null");
+		}
+		assertThat(schemas.at("/EventPreviewResponse/properties").has("categoryImpact")).isTrue();
+		assertThat(schemas.at("/AdjustmentRequest/properties/leftover/properties/type/enum")
+				.valueStream().map(JsonNode::asString)).containsExactlyInAnyOrder("AVAILABLE", "CATEGORY", "GOAL");
+	}
+
+	@Test
 	void documentsNullableRateAndBothSettlementExamples() {
 		var rate = document.at("/components/schemas/Option/properties/projectedRateAfter/type");
 		assertThat(rate.valueStream().map(t -> t.asString()).toList()).containsExactlyInAnyOrder("number", "null");
@@ -112,7 +127,7 @@ class BudgetOpenApiTest {
 				assertThat(model.path("required")).isNotEmpty();
 				if (path.equals("/adjustments")) {
 					assertThat(model.path("oneOf")).hasSize(2);
-					assertThat(model.path("properties").propertyNames()).containsExactlyInAnyOrder("category", "optionCode", "allocations");
+					assertThat(model.path("properties").propertyNames()).containsExactlyInAnyOrder("category", "optionCode", "allocations", "leftover");
 					assertThat(media.path("example").propertyNames()).containsExactlyInAnyOrder("category", "optionCode");
 				} else {
 					assertThat(media.path("example").propertyNames()).containsExactlyInAnyOrderElementsOf(model.path("properties").propertyNames());

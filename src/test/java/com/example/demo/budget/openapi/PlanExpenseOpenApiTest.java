@@ -127,7 +127,10 @@ class PlanExpenseOpenApiTest extends DbTest {
 		assertThat(strings(fields.at("/income/required"))).containsExactlyInAnyOrder("allowance", "partTime", "other");
 		var categories = Arrays.stream(Category.values()).map(Enum::name).toList();
 		for (var field : List.of("last", "priority", "budget")) {
-			assertThat(strings(fields.path(field).path("required"))).containsExactlyInAnyOrderElementsOf(categories);
+			assertThat(strings(fields.path(field).path("required"))).containsExactlyInAnyOrder(
+					"FOOD", "TRANSIT", "SUBSCRIPTION", "SHOPPING", "DAILY", "HOBBY");
+			assertThat(fields.path(field).path("properties").propertyNames()).containsExactlyInAnyOrderElementsOf(categories);
+			assertThat(fields.path(field).path("anyOf")).hasSize(2);
 			assertThat(fields.path(field).path("additionalProperties").asBoolean(true)).isFalse();
 		}
 		assertThat(strings(fields.at("/priority/properties/CAFE/enum")))
