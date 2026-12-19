@@ -19,6 +19,7 @@ public final class AdjustmentOptionGenerator {
 	static Warning warningFor(CategoryBalance target, Plan plan, List<CategoryBalance> categories, Summary summary) {
 		long excess = Math.negateExact(target.remaining());
 		var options = new ArrayList<Option>();
+		long increase = targetIncrease(plan, target.category(), excess);
 		for (var source : categories) {
 			Category category = source.category();
 			if (category == target.category() || !canCut(plan, source, excess)) {
@@ -26,17 +27,22 @@ public final class AdjustmentOptionGenerator {
 			}
 			// 초과분은 이미 생활비에 포함됐다. 다른 항목에서 옮기면 그만큼 여유 금액이 회복된다.
 			options.add(new Option("CUT_" + category.name(), cutLabel(category, excess, "커피"),
-					Map.of(category, -excess, target.category(), excess), 0, 0,
+					Map.of(category, -excess, target.category(), increase), 0, 0,
 					Math.addExact(summary.available(), excess), summary.projectedRate()));
 		}
 
 		// 초과분을 반영한 잔액이 0원이면 정확히 충당한 경우다. 여기서 한 번 더 빼지 않는다.
 		if (summary.available() >= 0) {
 			options.add(new Option("USE_AVAILABLE", "여유 금액 " + won(excess) + " 사용",
-					Map.of(target.category(), excess), 0, 0, summary.available(), summary.projectedRate()));
+					Map.of(target.category(), increase), 0, 0, summary.available(), summary.projectedRate()));
 		}
-		return new Warning(target.category(), plan.budget().get(target.category()), target.spent(),
+		return new Warning(target.category(), target.spent() + target.remaining(), target.spent(),
 				excess, summary.available(), options);
+	}
+
+	public static long targetIncrease(Plan plan, Category category, long excess) {
+		long fixed = plan.extras().includedFixed().getOrDefault(category, 0L);
+		return Math.max(0, fixed - plan.budget().get(category)) + excess;
 	}
 
 	public static boolean canCut(Plan plan, CategoryBalance source, long amount) {

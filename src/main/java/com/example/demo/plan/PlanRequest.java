@@ -29,6 +29,10 @@ final class PlanRequest {
     }
 
     static Plan parse(JsonNode body) {
+        return parse(body, false);
+    }
+
+    static Plan parse(JsonNode body, boolean allowUndated) {
         if (body == null || !body.isObject()) {
             throw new ApiException(ErrorCode.INVALID_REQUEST, "요청 본문은 JSON 객체여야 합니다.", null);
         }
@@ -44,7 +48,7 @@ final class PlanRequest {
         Map<Category, Priority> priority = priorities(body);
         Map<Category, Long> budget = amounts(body, "budget");
 
-        return new Plan(income, last, priority, budget, goal(body));
+        return new Plan(income, last, priority, budget, goal(body, allowUndated));
     }
 
     /** last, budget: 7개 항목 모두 0원 이상 정수. */
@@ -79,7 +83,7 @@ final class PlanRequest {
     }
 
     /** goal: null(목표 없음) 또는 다섯 값을 모두 가진 객체. 키 자체가 없으면 INVALID_FIELD. */
-    private static Goal goal(JsonNode body) {
+    private static Goal goal(JsonNode body, boolean allowUndated) {
         JsonNode value = body.path("goal");
         if (value.isMissingNode()) {
             throw new ApiException(ErrorCode.INVALID_FIELD, "목표가 없으면 goal에 null을 보내 주세요.", "goal");
@@ -92,7 +96,7 @@ final class PlanRequest {
         }
         return new Goal(
                 text(value, "name", "goal.name", NAME_MAX, false),
-                date(value, "targetDate", "goal.targetDate"),
+                allowUndated && value.path("targetDate").isNull() ? null : date(value, "targetDate", "goal.targetDate"),
                 amount(value, "targetAmount", "goal.targetAmount", 1),
                 amount(value, "savedAmount", "goal.savedAmount", 0),
                 amount(value, "monthlySaving", "goal.monthlySaving", 0));

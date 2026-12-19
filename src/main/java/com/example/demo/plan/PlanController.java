@@ -53,7 +53,13 @@ public class PlanController {
             @Parameter(example = "2026-12") @PathVariable String month,
             @Parameter(example = "0", description = "첫 저장은 0, 이후에는 최신 버전") @RequestHeader("X-Plan-Version") long version,
             @RequestBody JsonNode body) {
-        var result = store.saveMonth(month, version, List.of(new SavePlan(PlanRequest.parse(body))));
+        // 별도 목표 API에서 만든 기한 없는 대표 목표도 홈 응답 그대로 다시 저장할 수 있다.
+        boolean allowUndated = false;
+        if (version > 0 && body.path("goal").path("targetDate").isNull()) {
+            var plan = store.loadMonth(month).plan();
+            allowUndated = plan != null && plan.goal() != null && plan.goal().targetDate() == null;
+        }
+        var result = store.saveMonth(month, version, List.of(new SavePlan(PlanRequest.parse(body, allowUndated))));
         return new VersionResponse(result.version());
     }
 

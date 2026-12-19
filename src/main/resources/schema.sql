@@ -109,3 +109,77 @@ CREATE TABLE IF NOT EXISTS event_cuts (
         cut_amount > 0 AND restored_amount BETWEEN 0 AND cut_amount
     )
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+-- 월별 확장 데이터. 기존 단일 목표는 해당 월을 처음 수정할 때 같은 트랜잭션에서 옮긴다.
+CREATE TABLE IF NOT EXISTS goal_accounts (
+    `month` CHAR(7) NOT NULL,
+    goal_id BIGINT NOT NULL,
+    main_slot TINYINT NULL CHECK (main_slot = 1),
+    UNIQUE KEY single_primary (`month`, main_slot),
+    category VARCHAR(24) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    target_date DATE NULL,
+    target_amount BIGINT NOT NULL CHECK (target_amount > 0),
+    opening_saved BIGINT NOT NULL CHECK (opening_saved >= 0),
+    monthly_saving BIGINT NOT NULL CHECK (monthly_saving >= 0),
+    PRIMARY KEY (`month`, goal_id),
+    FOREIGN KEY (`month`) REFERENCES monthly_plans (`month`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS additional_incomes (
+    income_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    `month` CHAR(7) NOT NULL,
+    received_on DATE NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    category VARCHAR(24) NOT NULL,
+    amount BIGINT NOT NULL CHECK (amount > 0),
+    goal_id BIGINT NULL,
+    INDEX income_history (`month`, received_on, income_id),
+    FOREIGN KEY (`month`) REFERENCES monthly_plans (`month`) ON DELETE CASCADE,
+    FOREIGN KEY (`month`, goal_id) REFERENCES goal_accounts (`month`, goal_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS goal_deposits (
+    deposit_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    `month` CHAR(7) NOT NULL,
+    goal_id BIGINT NOT NULL,
+    source VARCHAR(24) NOT NULL,
+    category VARCHAR(24) NULL,
+    amount BIGINT NOT NULL CHECK (amount > 0),
+    deposited_on DATE NOT NULL,
+    tip_id VARCHAR(64) NULL,
+    UNIQUE KEY unique_tip (`month`, tip_id),
+    FOREIGN KEY (`month`, goal_id) REFERENCES goal_accounts (`month`, goal_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS fixed_expenses (
+    fixed_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    `month` CHAR(7) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    category VARCHAR(24) NOT NULL,
+    amount BIGINT NOT NULL CHECK (amount > 0),
+    cycle VARCHAR(12) NOT NULL,
+    pay_day INT NOT NULL,
+    pay_month INT NULL,
+    included_in_budget BOOLEAN NOT NULL DEFAULT FALSE,
+    FOREIGN KEY (`month`) REFERENCES monthly_plans (`month`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS automatic_savings (
+    `month` CHAR(7) PRIMARY KEY,
+    goal_id BIGINT NOT NULL,
+    processed_on DATE NULL,
+    amount BIGINT NOT NULL DEFAULT 0 CHECK (amount >= 0),
+    FOREIGN KEY (`month`, goal_id) REFERENCES goal_accounts (`month`, goal_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS event_details (
+    `month` CHAR(7) NOT NULL,
+    event_id BIGINT UNSIGNED NOT NULL,
+    category VARCHAR(24) NULL,
+    start_time CHAR(5) NULL,
+    google_event_id VARCHAR(1024) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    PRIMARY KEY (`month`, event_id),
+    UNIQUE KEY unique_calendar_event (`month`, google_event_id),
+    FOREIGN KEY (`month`, event_id) REFERENCES events (`month`, event_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

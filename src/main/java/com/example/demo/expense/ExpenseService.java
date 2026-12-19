@@ -26,9 +26,9 @@ public class ExpenseService {
     /** 월 합계와 경고까지 계산한 뒤 커밋한다. 계산 실패 시 지출과 버전 증가를 함께 취소한다. */
     @Transactional
     public ExpenseResponse save(String month, long version, MonthChange change) {
-        var result = store.saveMonth(month, version, List.of(change));
-        var snapshot = store.loadMonth(month);
         try {
+            var result = store.saveMonth(month, version, List.of(change));
+            var snapshot = store.loadMonth(month);
             var warnings = calculator.calculate(snapshot).warnings();
             return new ExpenseResponse(result.version(), result.targetId(), warnings);
         } catch (ApiException e) {

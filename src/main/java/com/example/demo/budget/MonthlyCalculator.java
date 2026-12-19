@@ -60,7 +60,7 @@ public class MonthlyCalculator {
 
 		var categories = new ArrayList<CategoryBalance>();
 		for (Category category : Category.values()) {
-			long budget = plan.budget().get(category);
+			long budget = plan.extras().variableBudget(category, plan.budget().get(category));
 			long spent = spending.getOrDefault(category, 0L);
 			categories.add(new CategoryBalance(category, spent, subtractExact(budget, spent)));
 		}
@@ -77,7 +77,7 @@ public class MonthlyCalculator {
 			budgetTotal = MoneyLimits.add(budgetTotal, budget, "budget");
 			actualSpent = MoneyLimits.add(actualSpent, item.spent(), "amount");
 			// 한 항목의 초과 지출은 다른 항목의 미사용 예산과 상계하지 않는다.
-			livingCost = addExact(livingCost, Math.max(budget, item.spent()));
+			livingCost = addExact(livingCost, Math.max(plan.extras().variableBudget(item.category(), budget), item.spent()));
 		}
 
 		long eventCost = 0;
@@ -93,12 +93,15 @@ public class MonthlyCalculator {
 		var income = plan.income();
 		long incomeTotal = MoneyLimits.add(income.allowance(), income.partTime(), "income");
 		incomeTotal = MoneyLimits.add(incomeTotal, income.other(), "income");
+		var extras = plan.extras();
+		incomeTotal = MoneyLimits.add(incomeTotal, extras.additionalIncome(), "income");
 		Goal goal = plan.goal();
 		long monthlySaving = goal == null ? 0 : MoneyLimits.check(goal.monthlySaving(), "goal.monthlySaving");
-		long afterLivingCost = subtractExact(incomeTotal, livingCost);
-		long available = subtractExact(subtractExact(afterLivingCost, eventCost), monthlySaving);
+		long planned = MoneyLimits.add(monthlySaving, extras.otherMonthlySaving(), "monthlySaving");
+		long saving = MoneyLimits.add(planned, extras.deposited(), "savedAmount");
+		long available = incomeTotal - livingCost - extras.fixedCost() - eventCost - saving;
 		return new Summary(incomeTotal, budgetTotal, livingCost, eventCost, actualSpent, available,
-				goal == null ? null : ChronoUnit.DAYS.between(LocalDate.now(clock), goal.targetDate()),
+				goal == null || goal.targetDate() == null ? null : ChronoUnit.DAYS.between(LocalDate.now(clock), goal.targetDate()),
 				goal == null ? null : rate(goal, 0),
 				goal == null ? null : rate(goal, monthlySaving));
 	}

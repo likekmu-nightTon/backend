@@ -1,6 +1,7 @@
 package com.example.demo.month;
 
 import java.time.LocalDate;
+import com.example.demo.budget.event.EventMetadata;
 
 import com.example.demo.budget.Category;
 import com.example.demo.budget.MonthSnapshot;
@@ -34,6 +35,8 @@ public sealed interface MonthChange {
 
     /** B05: 일정 제목·날짜·예상액 교체. 없는 ID면 404 NOT_FOUND. */
     record UpdateEvent(long eventId, String title, LocalDate date, long expectedAmount) implements MonthChange {}
+
+    record SaveEventMetadata(Long eventId, EventMetadata metadata) implements MonthChange {}
 
     /** B06: 일정 삭제. 연결된 절감 내역(event_cuts)도 DB가 함께 지운다. */
     record DeleteEvent(long eventId) implements MonthChange {}
