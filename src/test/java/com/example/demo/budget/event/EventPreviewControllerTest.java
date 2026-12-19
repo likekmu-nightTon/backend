@@ -97,6 +97,17 @@ class EventPreviewControllerTest {
 	}
 
 	@ParameterizedTest
+	@ValueSource(strings = {"   ", "\\t\\n", "\\u00A0", " \\u2007\\t\\u202F", "\\u0085"})
+	void rejectsBlankTitlesBeforePreviewingCreateOrUpdate(String title) throws Exception {
+		for (String body : List.of(CREATE.replace("약속", title), UPDATE.replace("저녁", title))) {
+			preview(body).andExpect(status().is(422))
+					.andExpect(jsonPath("$.code").value("INVALID_FIELD"))
+					.andExpect(jsonPath("$.field").value("title"));
+		}
+		verifyNoInteractions(store);
+	}
+
+	@ParameterizedTest
 	@ValueSource(strings = {"2026-11-30", "2026-12-32", "2026-12-1", "2026-12-01T00:00:00"})
 	void rejectsInvalidAndCrossMonthDates(String date) throws Exception {
 		preview(CREATE.replace("2026-12-24", date)).andExpect(status().is(422))

@@ -58,6 +58,21 @@ class BudgetMonthStoreIntegrationTest extends DbTest {
 	}
 
 	@Test
+	void blankEventTitlesLeaveTheWholeMonthAndVersionUnchanged() throws Exception {
+		var before = store.loadMonth(MONTH);
+		var body = """
+				{"title":"\\u00A0","date":"2026-12-24","expectedAmount":0,"optionCode":"NONE"}
+				""";
+		for (var request : List.of(post(BASE + "/events"), put(BASE + "/events/{id}", eventId))) {
+			mvc.perform(request.header("X-Plan-Version", before.version())
+							.contentType(MediaType.APPLICATION_JSON).content(body))
+					.andExpect(status().is(422)).andExpect(jsonPath("$.code").value("INVALID_FIELD"))
+					.andExpect(jsonPath("$.field").value("title"));
+			assertThat(store.loadMonth(MONTH)).isEqualTo(before);
+		}
+	}
+
+	@Test
 	void onlyOneOfExpenseAndSettlementCanCommitTheSameVersion() throws Exception {
 		// B08의 선택지 계산이 끝나고 두 요청이 모두 저장 직전에 도착하면 실제 MySQL 저장을 동시에 시작한다.
 		var atSave = new CyclicBarrier(2);

@@ -202,6 +202,19 @@ class EventControllerTest {
 	}
 
 	@Test
+	void acceptsExactlyOneHundredCodePointsAndRejectsOneMore() throws Exception {
+		givenEvent(null);
+		when(store.saveMonth(eq(MONTH), eq(2L), anyList())).thenReturn(new SaveResult(3, 41L));
+		String title = "가".repeat(98) + " 🎓";
+		update("41", UPDATE.replace("크리스마스 저녁", title + "나")).andExpect(status().is(422))
+				.andExpect(jsonPath("$.code").value("INVALID_FIELD"))
+				.andExpect(jsonPath("$.field").value("title"));
+		verifyNoInteractions(store);
+		update("41", UPDATE.replace("크리스마스 저녁", title)).andExpect(status().isOk());
+		verify(store).saveMonth(MONTH, 2, List.of(new UpdateEvent(41, title, DATE.plusDays(1), 100_000)));
+	}
+
+	@Test
 	void createsEventWithTrimmedTitleAndUsesServerCalculatedCut() throws Exception {
 		givenExpenses();
 		when(store.saveMonth(eq(MONTH), eq(1L), anyList())).thenReturn(new SaveResult(2, 41L));
