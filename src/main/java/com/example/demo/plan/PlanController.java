@@ -9,9 +9,15 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.demo.budget.openapi.BudgetExamples;
 import com.example.demo.month.MonthChange.SavePlan;
 import com.example.demo.month.MonthStore;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.media.Schema;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -33,10 +39,20 @@ public class PlanController {
         return PlanView.of(SamplePlan.PLAN);
     }
 
+    @Operation(operationId = "savePlan", tags = "월 예산", summary = "A03 · 월 계획 저장",
+            description = "last, priority, budget은 7개 항목을 모두 입력합니다. 수입, 지난달 지출, 예산은 각각 합계 1조 원까지 허용합니다. "
+                    + "목표가 없으면 goal에 null을 보냅니다. 최초 저장 시 버전은 0입니다.")
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = @Content(
+            schema = @Schema(ref = "#/components/schemas/PlanSaveRequest"),
+            examples = {
+                    @ExampleObject(name = "목표 있음", value = BudgetExamples.PLAN_WITH_GOAL),
+                    @ExampleObject(name = "목표 없음", value = BudgetExamples.PLAN_WITHOUT_GOAL)
+            }))
     @PutMapping("/api/v1/months/{month}/plan")
-    public VersionResponse save(@PathVariable String month,
-                                @RequestHeader("X-Plan-Version") long version,
-                                @RequestBody JsonNode body) {
+    public VersionResponse save(
+            @Parameter(example = "2026-12") @PathVariable String month,
+            @Parameter(example = "0", description = "첫 저장은 0, 이후에는 최신 버전") @RequestHeader("X-Plan-Version") long version,
+            @RequestBody JsonNode body) {
         var result = store.saveMonth(month, version, List.of(new SavePlan(PlanRequest.parse(body))));
         return new VersionResponse(result.version());
     }

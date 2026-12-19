@@ -5,8 +5,7 @@ public final class BudgetExamples {
 
 	private BudgetExamples() {}
 
-	public static final String PLAN = """
-			{
+	private static final String LAST_AND_PRIORITY = """
 			  "last": {
 			    "FOOD": 250000, "TRANSIT": 80000, "SUBSCRIPTION": 50000, "SHOPPING": 100000,
 			    "CAFE": 80000, "DAILY": 50000, "HOBBY": 50000
@@ -15,11 +14,31 @@ public final class BudgetExamples {
 			    "FOOD": "REDUCE", "TRANSIT": "ESSENTIAL", "SUBSCRIPTION": "REDUCE", "SHOPPING": "REDUCE",
 			    "CAFE": "REDUCE", "DAILY": "ESSENTIAL", "HOBBY": "INCREASE"
 			  }
-			}
 			""";
+	public static final String PLAN = "{\n" + LAST_AND_PRIORITY + "}";
 	public static final String PLAN_RESULT = """
 			{"budget":{"FOOD":230000,"TRANSIT":80000,"SUBSCRIPTION":40000,"SHOPPING":80000,
 			 "CAFE":60000,"DAILY":50000,"HOBBY":60000},"lastTotal":660000,"budgetTotal":600000}
+			""";
+
+	// 두 예시 모두 여유 금액이 10만 원이므로 같은 일정 등록 예시(CUT_CAFE)를 사용할 수 있다.
+	private static final String PLAN_BUDGET = """
+			  "budget":{"FOOD":230000,"TRANSIT":80000,"SUBSCRIPTION":40000,"SHOPPING":80000,
+			            "CAFE":60000,"DAILY":50000,"HOBBY":60000},
+			""";
+	public static final String PLAN_WITH_GOAL = """
+			{
+			  "income":{"allowance":400000,"partTime":300000,"other":100000},
+			""" + LAST_AND_PRIORITY + ",\n" + PLAN_BUDGET + """
+			  "goal":{"name":"여행","targetDate":"2027-02-02","targetAmount":500000,"savedAmount":200000,"monthlySaving":100000}
+			}
+			""";
+	public static final String PLAN_WITHOUT_GOAL = """
+			{
+			  "income":{"allowance":400000,"partTime":300000,"other":0},
+			""" + LAST_AND_PRIORITY + ",\n" + PLAN_BUDGET + """
+			  "goal":null
+			}
 			""";
 
 	public static final String PREVIEW_CREATE = """

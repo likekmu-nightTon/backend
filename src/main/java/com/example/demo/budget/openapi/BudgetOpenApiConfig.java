@@ -49,8 +49,11 @@ class BudgetOpenApiConfig {
 				.info(new Info().title("머니플랜 API").version("v1").description("""
 						금액은 원 단위 정수입니다. B01은 저장된 데이터 없이 실행할 수 있습니다.
 
-						나머지 요청에는 저장된 월 계획의 최신 `X-Plan-Version`이 필요합니다.
+						GET과 B01에는 버전 헤더가 필요 없습니다. A03 최초 저장은 X-Plan-Version: 0을 사용합니다.
+						이후 저장 및 B03·B07 미리보기에는 최신 X-Plan-Version을 보냅니다.
 						미리보기는 버전을 유지하고 저장에 성공하면 버전이 1 증가합니다.
+						목표 없는 정산 예시는 A03(목표 없음) → A05 → A06 → B04 → B07 순서로 실행하세요.
+						A06에는 A05의 expenseId를, B07에는 B04의 eventId를 입력합니다.
 						일정 등록 후 응답의 `eventId`와 `version`으로 B07을 호출한 다음, 선택한 코드로 B08을 실행하세요.
 						예시의 월, 일정 ID, 버전은 테스트 데이터에 맞게 변경하세요. 저장과 삭제는 실제 데이터에 반영됩니다.
 						"""))
