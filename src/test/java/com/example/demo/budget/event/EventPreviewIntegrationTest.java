@@ -2,7 +2,7 @@ package com.example.demo.budget.event;
 
 import com.example.demo.budget.Category;
 import com.example.demo.budget.MonthSnapshot;
-import com.example.demo.budget.persistence.MonthSnapshotReader;
+import com.example.demo.month.MonthStore;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -29,7 +29,7 @@ class EventPreviewIntegrationTest {
 	private EventPreviewService service;
 
 	@Autowired
-	private MonthSnapshotReader reader;
+	private MonthStore store;
 
 	@Test
 	void previewingAllThreeActionsPreservesTheWholeMonthAndVersion() throws Exception {
@@ -57,7 +57,7 @@ class EventPreviewIntegrationTest {
 		long id = jdbc.queryForObject("SELECT event_id FROM events WHERE `month` = ?", Long.class, MONTH);
 		jdbc.update("INSERT INTO event_cuts (`month`, event_id, category, cut_amount) VALUES (?, ?, 'CAFE', 20000)", MONTH, id);
 
-		var before = reader.loadMonth(MONTH);
+		var before = store.loadMonth(MONTH);
 		assertThat(before.eventCuts()).containsExactly(new MonthSnapshot.EventCut(id, Category.CAFE, 20_000, 0));
 		var create = new EventPreviewRequest(CREATE, null, "추가", DATE, 20_000L);
 		var update = new EventPreviewRequest(UPDATE, id, "저녁", DATE.plusDays(1), 100_000L);
@@ -68,6 +68,6 @@ class EventPreviewIntegrationTest {
 		assertThat(service.preview(MONTH, 2, update).availableBeforeAdjustment()).isEqualTo(20_000);
 		assertThat(service.preview(MONTH, 2, delete).availableBeforeAdjustment()).isEqualTo(120_000);
 		assertThat(service.preview(MONTH, 2, create)).isEqualTo(first);
-		assertThat(reader.loadMonth(MONTH)).isEqualTo(before);
+		assertThat(store.loadMonth(MONTH)).isEqualTo(before);
 	}
 }

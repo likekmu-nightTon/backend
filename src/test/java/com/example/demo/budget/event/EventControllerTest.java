@@ -4,8 +4,11 @@ import com.example.demo.budget.MonthSnapshot;
 import com.example.demo.budget.MonthSnapshot.Event;
 import com.example.demo.budget.MonthSnapshot.Expense;
 import com.example.demo.budget.MonthlyCalculator;
-import com.example.demo.budget.persistence.AdjustmentRepository;
-import com.example.demo.budget.web.AdjustmentException;
+import com.example.demo.common.error.ApiException;
+import com.example.demo.common.error.ErrorCode;
+import com.example.demo.month.MonthChange.*;
+import com.example.demo.month.MonthStore;
+import com.example.demo.month.SaveResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -13,7 +16,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -24,7 +26,6 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static com.example.demo.budget.Category.CAFE;
-import static com.example.demo.budget.web.AdjustmentException.Code.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -49,10 +50,7 @@ class EventControllerTest {
 	private MockMvc mvc;
 
 	@MockitoBean
-	private AdjustmentRepository adjustments;
-
-	@MockitoBean
-	private EventRepository events;
+	private MonthStore store;
 
 	private MonthSnapshot.Plan plan;
 
@@ -64,8 +62,8 @@ class EventControllerTest {
 	}
 
 	private void givenExpenses(Expense... expenses) {
-		when(adjustments.loadForAdjustment(MONTH, 1))
-				.thenReturn(new MonthSnapshot(2, plan, List.of(expenses), List.of(), List.of()));
+		when(store.loadMonth(MONTH))
+				.thenReturn(new MonthSnapshot(1, plan, List.of(expenses), List.of(), List.of()));
 	}
 
 	private ResultActions create(String body) throws Exception {
@@ -80,8 +78,8 @@ class EventControllerTest {
 
 	private void givenEvent(Long actual) {
 		var previous = new Event(41, "약속", DATE, 100_000, actual);
-		when(adjustments.loadForAdjustment(MONTH, 2))
-				.thenReturn(new MonthSnapshot(3, plan, List.of(), List.of(previous), List.of()));
+		when(store.loadMonth(MONTH))
+				.thenReturn(new MonthSnapshot(2, plan, List.of(), List.of(previous), List.of()));
 	}
 
 	private ResultActions deleteEvent() throws Exception {
@@ -90,14 +88,12 @@ class EventControllerTest {
 
 	@Test
 	void deletesWithoutRequestBodyAndReturnsTheDeletedIdAndNewVersion() throws Exception {
-		when(adjustments.advanceVersion(MONTH, 2)).thenReturn(3L);
+		when(store.saveMonth(MONTH, 2, List.of(new DeleteEvent(41)))).thenReturn(new SaveResult(3, 41L));
 		deleteEvent().andExpect(status().isOk())
 				.andExpect(jsonPath("$.eventId").value(41))
 				.andExpect(jsonPath("$.version").value(3));
-		var order = inOrder(adjustments, events);
-		order.verify(adjustments).advanceVersion(MONTH, 2);
-		order.verify(events).delete(MONTH, 41);
-		verifyNoMoreInteractions(adjustments, events);
+		verify(store).saveMonth(MONTH, 2, List.of(new DeleteEvent(41)));
+		verifyNoMoreInteractions(store);
 	}
 
 	@Test
@@ -110,24 +106,24 @@ class EventControllerTest {
 				.andExpect(status().is(422)).andExpect(jsonPath("$.code").value("INVALID_DATE"));
 		mvc.perform(delete(PATH + "/0", MONTH).header("X-Plan-Version", 2))
 				.andExpect(status().is(422)).andExpect(jsonPath("$.field").value("eventId"));
-		verifyNoInteractions(adjustments, events);
+		verifyNoInteractions(store);
 	}
 
 	@Test
 	void neverDeletesWhenVersionCheckFails() throws Exception {
-		when(adjustments.advanceVersion(MONTH, 2))
-				.thenThrow(new AdjustmentException(PLAN_REQUIRED, "계획 없음", null))
-				.thenThrow(new AdjustmentException(STALE_VERSION, "버전 충돌", "X-Plan-Version"));
+		when(store.saveMonth(MONTH, 2, List.of(new DeleteEvent(41))))
+				.thenThrow(new ApiException(ErrorCode.PLAN_REQUIRED))
+				.thenThrow(new ApiException(ErrorCode.STALE_VERSION));
 		deleteEvent().andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PLAN_REQUIRED"));
-		deleteEvent().andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("STALE_VERSION"));
-		verifyNoInteractions(events);
+		deleteEvent().andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("STALE_VERSION"))
+				.andExpect(jsonPath("$.field").value("X-Plan-Version"));
 	}
 
 	@Test
 	void distinguishesMissingEventAndDatabaseFailureOnDelete() throws Exception {
-		when(adjustments.advanceVersion(MONTH, 2)).thenReturn(3L);
-		doThrow(new AdjustmentException(NOT_FOUND, "해당 월에 일정이 없습니다.", "eventId"))
-				.doThrow(new DataIntegrityViolationException("SQL")).when(events).delete(MONTH, 41);
+		when(store.saveMonth(MONTH, 2, List.of(new DeleteEvent(41))))
+				.thenThrow(new ApiException(ErrorCode.NOT_FOUND))
+				.thenThrow(new ApiException(ErrorCode.SAVE_FAILED));
 		deleteEvent().andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"))
 				.andExpect(jsonPath("$.field").value("eventId"));
 		deleteEvent().andExpect(status().isInternalServerError()).andExpect(jsonPath("$.code").value("SAVE_FAILED"));
@@ -136,14 +132,15 @@ class EventControllerTest {
 	@Test
 	void updateReturnsTheSameIdAndAppliesOnlyTheAdditionalCost() throws Exception {
 		givenEvent(null);
+		when(store.saveMonth(eq(MONTH), eq(2L), anyList())).thenReturn(new SaveResult(3, 41L));
 		var body = UPDATE.replace("100000", "120000").replace("NONE", "CUT_CAFE");
 		update("41", body).andExpect(status().isOk()).andExpect(jsonPath("$.version").value(3))
 				.andExpect(jsonPath("$.eventId").value(41));
-		verify(adjustments).loadForAdjustment(MONTH, 2);
-		verify(events).update(MONTH, 41, "크리스마스 저녁", DATE.plusDays(1), 120_000, false);
-		verify(adjustments).updateBudget(MONTH, CAFE, 40_000);
-		verify(events).accumulateCut(MONTH, 41, CAFE, 20_000);
-		verifyNoMoreInteractions(events, adjustments);
+		verify(store).loadMonth(MONTH);
+		verify(store).saveMonth(MONTH, 2, List.of(
+				new UpdateEvent(41, "크리스마스 저녁", DATE.plusDays(1), 120_000),
+				new ChangeBudget(CAFE, -20_000), new AddEventCut(41L, CAFE, 20_000)));
+		verifyNoMoreInteractions(store);
 	}
 
 	@Test
@@ -154,37 +151,37 @@ class EventControllerTest {
 				.andExpect(jsonPath("$.code").value("INVALID_OPTION"));
 		update("41", UPDATE.replace("NONE", "CUT_SHOPPING")).andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("INVALID_OPTION"));
-		verifyNoInteractions(events);
+		verify(store, never()).saveMonth(anyString(), anyLong(), anyList());
 	}
 
 	@ParameterizedTest
 	@ValueSource(longs = {0, 90_000, 120_000})
 	void settledEventOnlyAllowsMetadataChangesEvenIfOverBudget(long actual) throws Exception {
 		givenEvent(actual);
+		when(store.saveMonth(eq(MONTH), eq(2L), anyList())).thenReturn(new SaveResult(3, 41L));
 		update("41", UPDATE).andExpect(status().isOk()).andExpect(jsonPath("$.eventId").value(41));
 		update("41", UPDATE.replace("100000", "120000")).andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("SETTLED_EVENT"))
 				.andExpect(jsonPath("$.field").value("expectedAmount"));
 		update("41", UPDATE.replace("NONE", "CUT_CAFE")).andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("INVALID_OPTION"));
-		verify(events).update(MONTH, 41, "크리스마스 저녁", DATE.plusDays(1), 100_000, true);
-		verify(adjustments, times(3)).loadForAdjustment(MONTH, 2);
-		verifyNoMoreInteractions(events, adjustments);
+		verify(store).saveMonth(MONTH, 2, List.of(new UpdateEvent(41, "크리스마스 저녁", DATE.plusDays(1), 100_000)));
+		verify(store, times(3)).loadMonth(MONTH);
+		verifyNoMoreInteractions(store);
 	}
 
 	@Test
 	void staleUpdateMakesNoEventChanges() throws Exception {
-		when(adjustments.loadForAdjustment(MONTH, 2))
-				.thenThrow(new AdjustmentException(STALE_VERSION, "버전 충돌", "X-Plan-Version"));
+		when(store.loadMonth(MONTH)).thenReturn(new MonthSnapshot(3, plan, List.of(), List.of(), List.of()));
 		update("41", UPDATE).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("STALE_VERSION"));
-		verifyNoInteractions(events);
+		verify(store, never()).saveMonth(anyString(), anyLong(), anyList());
 	}
 
 	@ParameterizedTest
 	@ValueSource(strings = {"0", "-1", "1.5", "abc", "9223372036854775808"})
 	void requiresPositiveEventId(String id) throws Exception {
 		update(id, UPDATE).andExpect(status().is(422)).andExpect(jsonPath("$.field").value("eventId"));
-		verifyNoInteractions(adjustments, events);
+		verifyNoInteractions(store);
 	}
 
 	@Test
@@ -201,27 +198,27 @@ class EventControllerTest {
 			update("41", UPDATE.replace("}", "," + extra + "}")).andExpect(status().is(422))
 					.andExpect(jsonPath("$.code").value("INVALID_FIELD"));
 		}
-		verifyNoInteractions(adjustments, events);
+		verifyNoInteractions(store);
 	}
 
 	@Test
 	void createsEventWithTrimmedTitleAndUsesServerCalculatedCut() throws Exception {
 		givenExpenses();
-		when(events.insert(MONTH, "크리스마스 약속", DATE, 120_000)).thenReturn(41L);
+		when(store.saveMonth(eq(MONTH), eq(1L), anyList())).thenReturn(new SaveResult(2, 41L));
 		create(CREATE).andExpect(status().isCreated())
 				.andExpect(jsonPath("$.version").value(2)).andExpect(jsonPath("$.eventId").value(41));
-		verify(adjustments).loadForAdjustment(MONTH, 1);
-		verify(events).insert(MONTH, "크리스마스 약속", DATE, 120_000);
-		verify(adjustments).updateBudget(MONTH, CAFE, 40_000);
-		verify(events).accumulateCut(MONTH, 41, CAFE, 20_000);
-		verifyNoMoreInteractions(events, adjustments);
+		verify(store).loadMonth(MONTH);
+		verify(store).saveMonth(MONTH, 1, List.of(
+				new AddEvent("크리스마스 약속", DATE, 120_000),
+				new ChangeBudget(CAFE, -20_000), new AddEventCut(null, CAFE, 20_000)));
+		verifyNoMoreInteractions(store);
 	}
 
 	@Test
 	void recomputesOptionsFromExpensesAtSaveTime() throws Exception {
 		givenExpenses(new Expense(8, DATE, CAFE, 40_001, "카페"));
 		create(CREATE).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INVALID_OPTION"));
-		verifyNoInteractions(events);
+		verify(store, never()).saveMonth(anyString(), anyLong(), anyList());
 	}
 
 	@ParameterizedTest
@@ -231,7 +228,7 @@ class EventControllerTest {
 		create(CREATE.replace("CUT_CAFE", code)).andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("INVALID_OPTION"))
 				.andExpect(jsonPath("$.field").value("optionCode"));
-		verifyNoInteractions(events);
+		verify(store, never()).saveMonth(anyString(), anyLong(), anyList());
 	}
 
 	@Test
@@ -240,24 +237,23 @@ class EventControllerTest {
 		var within = CREATE.replace("120000", "100000");
 		create(within).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INVALID_OPTION"));
 		create(within.replace("CUT_CAFE", "LOWER_EXPECTED")).andExpect(status().isConflict());
-		verifyNoInteractions(events);
+		verify(store, never()).saveMonth(anyString(), anyLong(), anyList());
 	}
 
 	@Test
 	void distinguishesMissingPlanAndStaleVersion() throws Exception {
-		when(adjustments.loadForAdjustment(MONTH, 1))
-				.thenThrow(new AdjustmentException(PLAN_REQUIRED, "계획 없음", null))
-				.thenThrow(new AdjustmentException(STALE_VERSION, "버전 충돌", "X-Plan-Version"));
+		when(store.loadMonth(MONTH))
+				.thenReturn(new MonthSnapshot(0, null, List.of(), List.of(), List.of()))
+				.thenReturn(new MonthSnapshot(2, plan, List.of(), List.of(), List.of()));
 		create(CREATE).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PLAN_REQUIRED"));
 		create(CREATE).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("STALE_VERSION"));
-		verifyNoInteractions(events);
+		verify(store, never()).saveMonth(anyString(), anyLong(), anyList());
 	}
 
 	@Test
 	void reportsStorageErrorsWithoutExposingSql() throws Exception {
 		givenExpenses();
-		when(events.insert(MONTH, "크리스마스 약속", DATE, 120_000)).thenReturn(41L);
-		doThrow(new DataIntegrityViolationException("SQL")).when(events).accumulateCut(MONTH, 41, CAFE, 20_000);
+		when(store.saveMonth(eq(MONTH), eq(1L), anyList())).thenThrow(new ApiException(ErrorCode.SAVE_FAILED));
 		create(CREATE).andExpect(status().isInternalServerError()).andExpect(jsonPath("$.code").value("SAVE_FAILED"))
 				.andExpect(jsonPath("$.message").value("예산 조정에 실패했습니다. 다시 시도해 주세요."));
 	}
@@ -267,7 +263,7 @@ class EventControllerTest {
 	void rejectsInvalidAmounts(String amount) throws Exception {
 		create(CREATE.replace("120000", amount)).andExpect(status().is(422))
 				.andExpect(jsonPath("$.code").value("INVALID_AMOUNT"));
-		verifyNoInteractions(adjustments, events);
+		verifyNoInteractions(store);
 	}
 
 	@Test
@@ -278,7 +274,7 @@ class EventControllerTest {
 				CREATE.replace("}", ",\"eventId\":41}"), CREATE.replace("}", ",\"action\":\"CREATE\"}"))) {
 			create(body).andExpect(status().is(422)).andExpect(jsonPath("$.code").value("INVALID_FIELD"));
 		}
-		verifyNoInteractions(adjustments, events);
+		verifyNoInteractions(store);
 	}
 
 	@Test
@@ -292,6 +288,6 @@ class EventControllerTest {
 			create(CREATE.replace("2026-12-24", date)).andExpect(status().is(422))
 					.andExpect(jsonPath("$.code").value("INVALID_DATE"));
 		}
-		verifyNoInteractions(adjustments, events);
+		verifyNoInteractions(store);
 	}
 }

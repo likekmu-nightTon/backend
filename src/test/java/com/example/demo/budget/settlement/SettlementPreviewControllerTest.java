@@ -5,7 +5,7 @@ import com.example.demo.budget.MonthSnapshot.Event;
 import com.example.demo.budget.MonthSnapshot.EventCut;
 import com.example.demo.budget.MonthSnapshot.Plan;
 import com.example.demo.budget.MonthlyCalculator;
-import com.example.demo.budget.persistence.MonthSnapshotReader;
+import com.example.demo.month.MonthStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -40,7 +40,7 @@ class SettlementPreviewControllerTest {
 	private MockMvc mvc;
 
 	@MockitoBean
-	private MonthSnapshotReader reader;
+	private MonthStore store;
 
 	private MonthSnapshot snapshot;
 
@@ -63,7 +63,7 @@ class SettlementPreviewControllerTest {
 
 	@Test
 	void includesComparisonAndAllOptionFields() throws Exception {
-		when(reader.loadMonth(MONTH)).thenReturn(snapshot);
+		when(store.loadMonth(MONTH)).thenReturn(snapshot);
 		preview("41", UNDER).andExpect(status().isOk()).andExpect(content().json("""
 				{"version":2,"eventId":41,"status":"UNDER","expectedAmount":120000,"actualAmount":90000,
 				 "difference":30000,"availableBefore":0,"availableBeforeAdjustment":30000,"shortfall":0,
@@ -73,14 +73,14 @@ class SettlementPreviewControllerTest {
 				     "savingDelta":0,"expectedDelta":0,"availableAfter":10000,"projectedRateAfter":60},
 				    {"code":"NONE","availableAfter":30000}]}
 				"""));
-		verify(reader).loadMonth(MONTH);
-		verifyNoMoreInteractions(reader);
+		verify(store).loadMonth(MONTH);
+		verifyNoMoreInteractions(store);
 	}
 
 	@Test
 	void previewsCutsForTheRemainingShortfallAfterCorrectingAnOverrun() throws Exception {
 		var event = new Event(41, "약속", LocalDate.of(2026, 12, 24), 120_000, 160_000L);
-		when(reader.loadMonth(MONTH)).thenReturn(new MonthSnapshot(2, snapshot.plan(), List.of(),
+		when(store.loadMonth(MONTH)).thenReturn(new MonthSnapshot(2, snapshot.plan(), List.of(),
 				List.of(event), snapshot.eventCuts()));
 		preview("41", "{\"actualAmount\":150000}").andExpect(status().isOk()).andExpect(content().json("""
 				{"version":2,"status":"OVER","availableBefore":-40000,"availableBeforeAdjustment":-30000,
@@ -92,7 +92,7 @@ class SettlementPreviewControllerTest {
 
 	@Test
 	void zeroIsDifferentFromMissingOrNull() throws Exception {
-		when(reader.loadMonth(MONTH)).thenReturn(snapshot);
+		when(store.loadMonth(MONTH)).thenReturn(snapshot);
 		preview("41", "{\"actualAmount\":0}").andExpect(status().isOk())
 				.andExpect(jsonPath("$.actualAmount").value(0)).andExpect(jsonPath("$.availableBeforeAdjustment").value(120_000));
 	}
@@ -102,7 +102,7 @@ class SettlementPreviewControllerTest {
 	void rejectsInvalidAmountsWithoutReading(String input) throws Exception {
 		preview("41", "{\"actualAmount\":" + input + "}").andExpect(status().is(422))
 				.andExpect(jsonPath("$.code").value("INVALID_AMOUNT")).andExpect(jsonPath("$.field").value("actualAmount"));
-		verifyNoInteractions(reader);
+		verifyNoInteractions(store);
 	}
 
 	@ParameterizedTest
@@ -110,7 +110,7 @@ class SettlementPreviewControllerTest {
 			"{\"actualAmount\":1,\"savingDelta\":30000}", "{\"actualAmount\":1,\"expectedAmount\":2}"})
 	void rejectsMissingAmountOrExtraFields(String body) throws Exception {
 		preview("41", body).andExpect(status().is(422)).andExpect(jsonPath("$.code").value("INVALID_FIELD"));
-		verifyNoInteractions(reader);
+		verifyNoInteractions(store);
 	}
 
 	@Test
@@ -123,12 +123,12 @@ class SettlementPreviewControllerTest {
 				.andExpect(status().is(422)).andExpect(jsonPath("$.code").value("INVALID_DATE"));
 		preview("0", UNDER).andExpect(status().is(422)).andExpect(jsonPath("$.field").value("eventId"));
 		preview("41", "{").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
-		verifyNoInteractions(reader);
+		verifyNoInteractions(store);
 	}
 
 	@Test
 	void distinguishesNoPlanStaleVersionAndMissingEvent() throws Exception {
-		when(reader.loadMonth(MONTH)).thenReturn(new MonthSnapshot(0, null, List.of(), List.of(), List.of()))
+		when(store.loadMonth(MONTH)).thenReturn(new MonthSnapshot(0, null, List.of(), List.of(), List.of()))
 				.thenReturn(new MonthSnapshot(3, snapshot.plan(), List.of(), List.of(), List.of()))
 				.thenReturn(snapshot);
 		preview("41", UNDER).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PLAN_REQUIRED"));
