@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-final class AdjustmentOptionGenerator {
+public final class AdjustmentOptionGenerator {
 
 	private AdjustmentOptionGenerator() {}
 
@@ -39,11 +39,11 @@ final class AdjustmentOptionGenerator {
 				excess, summary.available(), options);
 	}
 
-	static boolean canCut(Plan plan, CategoryBalance source, long amount) {
+	public static boolean canCut(Plan plan, CategoryBalance source, long amount) {
 		return plan.priority().get(source.category()) == Priority.REDUCE && source.remaining() >= amount;
 	}
 
-	static String cutLabel(Category category, long amount, String cafeLabel) {
+	public static String cutLabel(Category category, long amount, String cafeLabel) {
 		if (category == Category.FOOD && amount % 10_000 == 0) {
 			return "배달 " + amount / 10_000 + "회 줄이기";
 		}
@@ -53,7 +53,7 @@ final class AdjustmentOptionGenerator {
 		return categoryName(category) + " 예산 " + won(amount) + " 줄이기";
 	}
 
-	static String categoryName(Category category) {
+	public static String categoryName(Category category) {
 		return switch (category) {
 			case FOOD -> "식비";
 			case TRANSIT -> "교통비";
@@ -65,7 +65,7 @@ final class AdjustmentOptionGenerator {
 		};
 	}
 
-	static String won(long amount) {
+	public static String won(long amount) {
 		if (amount == 0) {
 			return "0원";
 		}
