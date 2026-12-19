@@ -1,5 +1,6 @@
-package com.example.demo.budget;
+package com.example.demo.budget.plan;
 
+import com.example.demo.budget.Category;
 import com.example.demo.budget.MonthSnapshot.Priority;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;

@@ -1,5 +1,6 @@
-package com.example.demo.budget;
+package com.example.demo.budget.plan;
 
+import com.example.demo.budget.Category;
 import org.springframework.stereotype.Service;
 
 import java.util.EnumMap;

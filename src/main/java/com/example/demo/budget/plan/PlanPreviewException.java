@@ -1,4 +1,4 @@
-package com.example.demo.budget;
+package com.example.demo.budget.plan;
 
 final class PlanPreviewException extends RuntimeException {
 
