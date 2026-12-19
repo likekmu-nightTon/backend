@@ -78,6 +78,19 @@ class SettlementPreviewControllerTest {
 	}
 
 	@Test
+	void previewsCutsForTheRemainingShortfallAfterCorrectingAnOverrun() throws Exception {
+		var event = new Event(41, "약속", LocalDate.of(2026, 12, 24), 120_000, 160_000L);
+		when(reader.loadMonth(MONTH)).thenReturn(new MonthSnapshot(2, snapshot.plan(), List.of(),
+				List.of(event), snapshot.eventCuts()));
+		preview("41", "{\"actualAmount\":150000}").andExpect(status().isOk()).andExpect(content().json("""
+				{"version":2,"status":"OVER","availableBefore":-40000,"availableBeforeAdjustment":-30000,
+				 "shortfall":30000,"options":[
+				   {"code":"CUT_CAFE_FOOD","budgetDelta":{"CAFE":-10000,"FOOD":-20000},"availableAfter":0},
+				   {"code":"NONE","availableAfter":-30000}]}
+				"""));
+	}
+
+	@Test
 	void zeroIsDifferentFromMissingOrNull() throws Exception {
 		when(reader.loadMonth(MONTH)).thenReturn(snapshot);
 		preview("41", "{\"actualAmount\":0}").andExpect(status().isOk())

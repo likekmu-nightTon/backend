@@ -76,6 +76,26 @@ class SettlementSimulatorTest {
 	}
 
 	@Test
+	void reducingAnOverrunOffersTheSameCutsAsSettlingAtTheCorrectAmountInitially() {
+		var first = simulator.simulate(month(null), 41, 150_000);
+		var corrected = simulator.simulate(month(160_000L), 41, 150_000);
+		assertThat(corrected.status()).isEqualTo(OVER);
+		assertThat(corrected.availableBefore()).isEqualTo(-40_000);
+		assertThat(corrected.shortfall()).isEqualTo(30_000);
+		assertThat(corrected.options()).isEqualTo(first.options());
+	}
+
+	@ParameterizedTest
+	@ValueSource(longs = {110_000, 120_000})
+	void loweringAnAmountToOrBelowTheEstimateDoesNotSuggestCutsForOtherCosts(long actual) {
+		var events = List.of(month(160_000L).events().getFirst(), new Event(42, "기타", DATE, 20_000, null));
+		var snapshot = new MonthSnapshot(3, plan, List.of(), events, List.of(CUT));
+		var result = simulator.simulate(snapshot, 41, actual);
+		assertThat(result.shortfall()).isPositive();
+		assertThat(result.options()).extracting(Option::code).containsExactly("NONE");
+	}
+
+	@Test
 	void exactAndZeroAreBothValidSettlements() {
 		var exact = simulator.simulate(month(null), 41, 120_000);
 		assertThat(exact.status()).isEqualTo(EXACT);

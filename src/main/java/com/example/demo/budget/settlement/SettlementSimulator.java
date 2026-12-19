@@ -43,8 +43,10 @@ class SettlementSimulator {
 			long available = result.summary().available();
 			long shortfall = Math.negateExact(Math.min(available, 0));
 			long distributable = Math.max(0, Math.min(difference, Math.min(released, available)));
+			// 정산액을 낮춰도 예상액을 넘으면 남은 부족액에 대한 절감안을 제시한다. 같은 금액은 재배분하지 않는다.
+			boolean canSuggestCuts = released < 0 || (released > 0 && status == OVER);
 			var options = SettlementOptionGenerator.options(snapshot, eventId, result, distributable,
-					released < 0 ? shortfall : 0);
+					canSuggestCuts ? shortfall : 0);
 			return new SettlementPreviewResponse(snapshot.version(), eventId, status, event.expectedAmount(),
 					actualAmount, difference, before, available, shortfall, options);
 		} catch (ArithmeticException overflow) {
