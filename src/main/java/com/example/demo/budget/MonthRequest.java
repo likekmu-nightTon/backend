@@ -1,7 +1,6 @@
 package com.example.demo.budget;
 
-import static com.example.demo.budget.AdjustmentException.Code.INVALID_DATE;
-import static com.example.demo.budget.AdjustmentException.Code.INVALID_REQUEST;
+import static com.example.demo.budget.AdjustmentException.Code.*;
 
 final class MonthRequest {
 
@@ -21,5 +20,28 @@ final class MonthRequest {
 			}
 		}
 		throw new AdjustmentException(INVALID_REQUEST, "월 계획 버전을 확인해 주세요.", VERSION_HEADER);
+	}
+
+	static long eventId(String value) {
+		if (value.matches("[0-9]+")) {
+			try {
+				long id = Long.parseLong(value);
+				if (id > 0) {
+					return id;
+				}
+			} catch (NumberFormatException outsideLongRange) {
+				// 범위를 벗어난 ID도 같은 필드 오류로 처리한다.
+			}
+		}
+		throw new AdjustmentException(INVALID_FIELD, "일정 ID를 확인해 주세요.", "eventId");
+	}
+
+	static void checkVersion(MonthSnapshot snapshot, long expectedVersion) {
+		if (snapshot.plan() == null) {
+			throw new AdjustmentException(PLAN_REQUIRED, "먼저 월 계획을 저장해 주세요.", null);
+		}
+		if (snapshot.version() != expectedVersion) {
+			throw new AdjustmentException(STALE_VERSION, "월 계획이 변경됐습니다. 다시 조회해 주세요.", VERSION_HEADER);
+		}
 	}
 }

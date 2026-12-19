@@ -50,7 +50,11 @@ final class AdjustmentOptionGenerator {
 		if (category == Category.CAFE && amount % 5_000 == 0) {
 			return cafeLabel + " " + amount / 5_000 + "회 줄이기";
 		}
-		String name = switch (category) {
+		return categoryName(category) + " 예산 " + won(amount) + " 줄이기";
+	}
+
+	static String categoryName(Category category) {
+		return switch (category) {
 			case FOOD -> "식비";
 			case TRANSIT -> "교통비";
 			case SUBSCRIPTION -> "구독비";
@@ -59,7 +63,6 @@ final class AdjustmentOptionGenerator {
 			case DAILY -> "생필품";
 			case HOBBY -> "취미";
 		};
-		return name + " 예산 " + won(amount) + " 줄이기";
 	}
 
 	static String won(long amount) {
