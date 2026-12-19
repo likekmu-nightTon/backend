@@ -1,0 +1,41 @@
+package com.example.demo.budget;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+
+/** 홈과 일반 지출 저장 응답에서 공통으로 사용하는 계산 결과. */
+public record MonthlyCalculation(Summary summary, List<CategoryBalance> categories, List<Warning> warnings) {
+	public MonthlyCalculation {
+		categories = List.copyOf(categories);
+		warnings = List.copyOf(warnings);
+	}
+
+	public record Summary(
+			long incomeTotal,
+			long budgetTotal,
+			long livingCost,
+			long eventCost,
+			long actualSpent,
+			long available,
+			Long daysLeft,
+			BigDecimal currentRate,
+			BigDecimal projectedRate
+	) {}
+
+	public record CategoryBalance(Category category, long spent, long remaining) {}
+
+	public record Warning(Category category, long budget, long spent, long excess,
+			long available, List<Option> options) {
+		public Warning {
+			options = List.copyOf(options);
+		}
+	}
+
+	public record Option(String code, String label, Map<Category, Long> budgetDelta,
+			long savingDelta, long expectedDelta, long availableAfter, BigDecimal projectedRateAfter) {
+		public Option {
+			budgetDelta = Map.copyOf(budgetDelta);
+		}
+	}
+}
