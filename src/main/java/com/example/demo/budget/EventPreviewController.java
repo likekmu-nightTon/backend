@@ -1,5 +1,10 @@
 package com.example.demo.budget;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -18,6 +23,17 @@ public class EventPreviewController {
 		this.service = service;
 	}
 
+	@Operation(operationId = "previewEvent", tags = "일정", summary = "B03 · 일정 등록·수정·삭제 미리보기",
+			description = "작업에 맞는 예시를 선택하세요. 수정과 삭제에는 eventId가 필요합니다. 예상 비용과 조정안을 계산하며 월 계획은 변경하지 않습니다.")
+	@io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = @Content(
+			schema = @Schema(ref = "#/components/schemas/EventPreviewRequest"),
+			examples = {
+				@ExampleObject(name = "등록", value = BudgetExamples.PREVIEW_CREATE),
+				@ExampleObject(name = "수정", value = BudgetExamples.PREVIEW_UPDATE),
+				@ExampleObject(name = "삭제", value = BudgetExamples.PREVIEW_DELETE)
+			}))
+	@ApiResponse(responseCode = "200", description = "변경 전후 여유 금액과 선택 가능한 조정안", useReturnTypeSchema = true,
+			content = @Content(examples = @ExampleObject(value = BudgetExamples.EVENT_RESULT)))
 	@PostMapping("/api/v1/months/{month}/events/preview")
 	public EventPreviewResponse preview(@PathVariable String month,
 			@RequestHeader(name = VERSION_HEADER, required = false) String version,

@@ -1,5 +1,10 @@
 package com.example.demo.budget;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.ExampleObject;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -19,6 +24,13 @@ public class PlanPreviewController {
 		this.service = service;
 	}
 
+	@Operation(operationId = "previewPlan", tags = "월 예산", summary = "B01 · 월 계획 미리보기",
+			description = "지난달 지출과 우선순위로 7개 항목의 예산 초안을 계산합니다. 저장된 계획과 버전 헤더가 필요 없으며 결과를 저장하지 않습니다.")
+	@io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = @Content(
+			schema = @Schema(ref = "#/components/schemas/PlanPreviewRequest"),
+			examples = @ExampleObject(value = BudgetExamples.PLAN)))
+	@ApiResponse(responseCode = "200", description = "월 예산 초안", useReturnTypeSchema = true,
+			content = @Content(examples = @ExampleObject(value = BudgetExamples.PLAN_RESULT)))
 	@PostMapping("/api/v1/months/{month}/plan/preview")
 	public PlanPreviewResponse preview(@PathVariable String month, @RequestBody JsonNode body) {
 		if (!month.matches("[1-9][0-9]{3}-(0[1-9]|1[0-2])")) {
