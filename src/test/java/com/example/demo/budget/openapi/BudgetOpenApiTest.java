@@ -1,0 +1,111 @@
+package com.example.demo.budget.openapi;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class BudgetOpenApiTest {
+
+	private static final String BASE = "/api/v1/months/{month}";
+
+	@Autowired
+	private MockMvc mvc;
+
+	@Autowired
+	private ObjectMapper mapper;
+
+	private JsonNode document;
+
+	@BeforeEach
+	void loadDocument() throws Exception {
+		var response = mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andReturn().getResponse();
+		document = mapper.readTree(response.getContentAsByteArray());
+	}
+
+	@Test
+	void swaggerUiUsesTheLocalApiDocument() throws Exception {
+		mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk())
+				.andExpect(content().string(containsString("swagger-ui")));
+		mvc.perform(get("/v3/api-docs/swagger-config")).andExpect(status().isOk())
+				.andExpect(jsonPath("$.url").value("/v3/api-docs"));
+	}
+
+	@ParameterizedTest
+	@CsvSource({
+			"post, /plan/preview,                       PlanPreviewRequest,       200",
+			"post, /adjustments,                        AdjustmentRequest,        200",
+			"post, /events/preview,                     EventPreviewRequest,      200",
+			"post, /events,                             EventSaveRequest,         201",
+			"put,  /events/{eventId},                   EventSaveRequest,         200",
+			"delete, /events/{eventId},                 NONE,                     200",
+			"post, /events/{eventId}/settlement/preview, SettlementPreviewRequest, 200",
+			"put,  /events/{eventId}/settlement,         SettlementRequest,        200"
+	})
+	void documentsContractsAndExamples(String method, String path, String schema, String status) {
+		var operation = document.path("paths").path(BASE + path).path(method);
+		assertThat(operation.path("summary").asString("")).isNotBlank();
+		boolean plan = path.equals("/plan/preview");
+		var parameters = operation.path("parameters");
+		assertThat(parameters).extracting(p -> p.path("name").asString()).contains("month");
+		if (path.contains("{eventId}")) {
+			assertThat(parameters).extracting(p -> p.path("name").asString()).contains("eventId");
+		}
+		var versions = parameters.valueStream().filter(p -> "X-Plan-Version".equals(p.path("name").asString())).toList();
+		assertThat(versions).hasSize(plan ? 0 : 1);
+		if (!plan) {
+			assertThat(versions.getFirst().path("in").asString()).isEqualTo("header");
+			assertThat(versions.getFirst().path("required").asBoolean()).isTrue();
+			assertThat(operation.at("/responses/409/content/application~1json/example/code").asString()).isEqualTo("STALE_VERSION");
+		}
+		if (method.equals("delete")) {
+			assertThat(operation.has("requestBody")).isFalse();
+		} else {
+			assertThat(operation.at("/requestBody/required").asBoolean()).isTrue();
+			var media = operation.at("/requestBody/content/application~1json");
+			assertThat(media.at("/schema/$ref").asString()).isEqualTo("#/components/schemas/" + schema);
+			var model = document.at("/components/schemas/" + schema);
+			if (path.equals("/events/preview")) {
+				assertThat(model.path("oneOf")).hasSize(3);
+				assertThat(media.path("examples")).hasSize(3);
+			} else {
+				assertThat(model.path("required")).isNotEmpty();
+				assertThat(media.path("example").propertyNames()).containsExactlyInAnyOrderElementsOf(model.path("properties").propertyNames());
+			}
+		}
+		var success = operation.at("/responses/" + status + "/content/application~1json");
+		assertThat(success.at("/schema/$ref").asString("")).isNotBlank();
+		assertThat(success.path("example").isObject()).isTrue();
+		for (var response : operation.path("responses").properties()) {
+			if (!response.getKey().startsWith("2")) {
+				var error = response.getValue().at("/content/application~1json/example");
+				assertThat(error.propertyNames()).containsExactlyInAnyOrder("code", "message", "field");
+			}
+		}
+	}
+
+	@Test
+	void planExampleRunsWithoutVersionOrSavedMonth() throws Exception {
+		var plan = document.path("paths").path(BASE + "/plan/preview").path("post");
+		var input = plan.at("/requestBody/content/application~1json/example");
+		var expected = plan.at("/responses/200/content/application~1json/example");
+		mvc.perform(post(BASE + "/plan/preview", "2026-12").contentType(MediaType.APPLICATION_JSON)
+						.content(input.toString()))
+				.andExpect(status().isOk()).andExpect(content().json(expected.toString()));
+	}
+}
