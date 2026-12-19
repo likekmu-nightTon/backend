@@ -5,7 +5,7 @@ import org.springframework.stereotype.Repository;
 
 import static com.example.demo.budget.AdjustmentException.Code.*;
 
-/** 공통 월별 저장 기능(#11)과 통합할 때 교체할 B02 전용 저장 코드. */
+/** 공통 월별 저장 기능(#11)과 통합하기 전까지 B02·B04에서 공유하는 버전 검사와 예산 변경. */
 @Repository
 class AdjustmentRepository {
 
@@ -39,6 +39,13 @@ class AdjustmentRepository {
 				""", amount, month, category.name());
 		if (updated != 1) {
 			throw new AdjustmentException(SAVE_FAILED, "항목 예산을 저장할 수 없습니다.", null);
+		}
+	}
+
+	void updateMonthlySaving(String month, long amount) {
+		int updated = jdbc.update("UPDATE savings_goals SET monthly_saving = ? WHERE `month` = ?", amount, month);
+		if (updated != 1) {
+			throw new AdjustmentException(SAVE_FAILED, "월 저축 계획을 저장할 수 없습니다.", null);
 		}
 	}
 }

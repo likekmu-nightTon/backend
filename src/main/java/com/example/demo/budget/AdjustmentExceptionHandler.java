@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import static com.example.demo.budget.AdjustmentException.Code.*;
 
-@RestControllerAdvice(assignableTypes = {AdjustmentController.class, EventPreviewController.class})
+@RestControllerAdvice(assignableTypes = {AdjustmentController.class, EventPreviewController.class, EventController.class})
 class AdjustmentExceptionHandler {
 
 	@ExceptionHandler(AdjustmentException.class)
