@@ -3,9 +3,8 @@ package com.example.demo.budget;
 import tools.jackson.databind.JsonNode;
 
 import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
 
-import static com.example.demo.budget.AdjustmentException.Code.*;
+import static com.example.demo.budget.AdjustmentException.Code.INVALID_FIELD;
 
 public record EventPreviewRequest(Action action, Long eventId, String title, LocalDate date, Long expectedAmount) {
 
@@ -24,21 +23,9 @@ public record EventPreviewRequest(Action action, Long eventId, String title, Loc
 			return new EventPreviewRequest(action, id, null, null, null);
 		}
 
-		var title = body.path("title");
-		if (!title.isString() || title.asString().isBlank()
-				|| title.asString().codePointCount(0, title.asString().length()) > 100) {
-			throw new AdjustmentException(INVALID_FIELD, "일정명은 1~100자로 입력해 주세요.", "title");
-		}
-		LocalDate date = readDate(month, body.path("date"));
-		var amount = body.path("expectedAmount");
-		if (amount.isMissingNode() || amount.isNull()) {
-			throw new AdjustmentException(INVALID_FIELD, "예상 금액을 입력해 주세요.", "expectedAmount");
-		}
-		if (!amount.isIntegralNumber() || !amount.canConvertToLong() || amount.longValue() < 0) {
-			throw new AdjustmentException(INVALID_AMOUNT, "예상 금액은 0원 이상의 정수로 입력해 주세요.", "expectedAmount");
-		}
+		var details = EventDetails.from(month, body);
 		requireSize(body, action == Action.CREATE ? 4 : 5);
-		return new EventPreviewRequest(action, id, title.asString(), date, amount.longValue());
+		return new EventPreviewRequest(action, id, details.title(), details.date(), details.expectedAmount());
 	}
 
 	private static long readId(JsonNode id) {
@@ -46,20 +33,6 @@ public record EventPreviewRequest(Action action, Long eventId, String title, Loc
 			throw new AdjustmentException(INVALID_FIELD, "일정 ID를 확인해 주세요.", "eventId");
 		}
 		return id.longValue();
-	}
-
-	private static LocalDate readDate(String month, JsonNode value) {
-		if (value.isMissingNode() || value.isNull()) {
-			throw new AdjustmentException(INVALID_FIELD, "일정 날짜를 입력해 주세요.", "date");
-		}
-		if (value.isString() && value.asString().startsWith(month + "-")) {
-			try {
-				return LocalDate.parse(value.asString());
-			} catch (DateTimeParseException e) {
-				// 잘못된 일자도 해당 월을 벗어난 경우와 같은 오류로 처리한다.
-			}
-		}
-		throw new AdjustmentException(INVALID_DATE, "해당 월의 유효한 날짜를 입력해 주세요.", "date");
 	}
 
 	private static void requireSize(JsonNode body, int size) {
