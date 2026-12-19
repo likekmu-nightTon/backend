@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.FieldSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.json.JsonCompareMode;
@@ -15,6 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import com.example.demo.DbTest;
+import com.example.demo.Fixtures;
 import com.example.demo.month.MonthStore;
 
 /** A02·A03을 실제 MySQL(moneyplan_test)로 확인한다. #12 이슈의 완료 기준. */
@@ -50,6 +53,31 @@ class PlanApiTest extends DbTest {
     void A02는_DB를_바꾸지_않는다() throws Exception {
         mvc.perform(get("/api/v1/months/2026-12/sample")).andExpect(status().isOk());
         assertThat(store.loadMonth("2026-12").version()).isZero();
+    }
+
+    @ParameterizedTest
+    @FieldSource("com.example.demo.Fixtures#BLANK_NAMES_JSON")
+    void 목표명이_공백이나_비표시_문자뿐이면_기존_계획과_버전을_유지한다(String name) throws Exception {
+        putPlan(0, Fixtures.SAMPLE_PLAN).andExpect(status().isOk());
+        var before = store.loadMonth("2026-12");
+        putPlan(before.version(), Fixtures.SAMPLE_PLAN.replace("일본 여행", name))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("INVALID_FIELD"))
+                .andExpect(jsonPath("$.field").value("goal.name"));
+        assertThat(store.loadMonth("2026-12")).isEqualTo(before);
+    }
+
+    @Test
+    void 목표명의_공백과_조합_이모지를_보존하고_100자까지만_허용한다() throws Exception {
+        String name = Fixtures.NAME_100_CODE_POINTS;
+        putPlan(0, Fixtures.SAMPLE_PLAN.replace("일본 여행", name)).andExpect(status().isOk());
+        var before = store.loadMonth("2026-12");
+        assertThat(before.plan().goal().name()).isEqualTo(name);
+        putPlan(before.version(), Fixtures.SAMPLE_PLAN.replace("일본 여행", name + "가"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("INVALID_FIELD"))
+                .andExpect(jsonPath("$.field").value("goal.name"));
+        assertThat(store.loadMonth("2026-12")).isEqualTo(before);
     }
 
     @Test

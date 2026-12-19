@@ -142,6 +142,14 @@ class ExpenseApiTest extends DbTest {
     }
 
     @Test
+    void 선택_메모에는_필수_이름_규칙을_적용하지_않는다() throws Exception {
+        saveStartPlan();
+        String memo = " \u00A0\u200B\uFEFF\u3164";
+        post(1, body("CAFE", 1000, memo)).andExpect(status().isCreated());
+        assertThat(store.loadMonth("2026-12").expenses().getFirst().memo()).isEqualTo(memo);
+    }
+
+    @Test
     void A05_정산액과_일반_지출의_합계가_상한을_넘으면_저장과_버전_증가가_취소된다() throws Exception {
         saveStartPlan();
         var created = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders

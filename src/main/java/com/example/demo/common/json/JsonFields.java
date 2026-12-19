@@ -7,6 +7,7 @@ import java.time.format.DateTimeParseException;
 import com.example.demo.common.error.ApiException;
 import com.example.demo.common.error.ErrorCode;
 import com.example.demo.common.money.MoneyLimits;
+import com.example.demo.common.text.NameValidator;
 
 import tools.jackson.databind.JsonNode;
 
@@ -71,7 +72,7 @@ public final class JsonFields {
         throw new ApiException(ErrorCode.INVALID_FIELD, "ID를 확인해 주세요.", name);
     }
 
-    /** 필수 글자. blankAllowed가 false면 공백만 있는 값도 거절한다. */
+    /** 필수 글자. blankAllowed가 false면 공백이나 비표시 문자만 있는 값도 거절한다. */
     public static String text(JsonNode parent, String name, String path, int maxLength, boolean blankAllowed) {
         return checkText(required(parent, name, path), path, maxLength, blankAllowed);
     }
@@ -90,7 +91,7 @@ public final class JsonFields {
             throw new ApiException(ErrorCode.INVALID_FIELD, "글자로 입력해 주세요.", path);
         }
         String text = value.asString();
-        if (!blankAllowed && text.isBlank()) {
+        if (!blankAllowed && NameValidator.isBlank(text)) {
             throw new ApiException(ErrorCode.INVALID_FIELD, "공백만 입력할 수 없습니다.", path);
         }
         if (text.codePointCount(0, text.length()) > maxLength) {
