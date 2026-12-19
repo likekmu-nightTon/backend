@@ -30,7 +30,7 @@ public class EventController {
 	}
 
 	@Operation(operationId = "createEvent", tags = "일정", summary = "B04 · 일정 등록",
-			description = "미리보기에 사용한 원래 예상액과 선택한 코드를 보냅니다. 예산 이내라면 NONE을 사용합니다. 이후 요청에는 응답의 eventId와 version을 사용하세요.")
+			description = "미리보기에 사용한 원래 예상액과 선택한 코드를 보냅니다. 예산 이내이거나 예상액 미입력이면 NONE을 사용합니다. 이후 요청에는 응답의 eventId와 version을 사용하세요.")
 	@io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = @Content(
 			schema = @Schema(ref = "#/components/schemas/EventSaveRequest"),
 			examples = @ExampleObject(value = BudgetExamples.CREATE)))
@@ -45,7 +45,7 @@ public class EventController {
 	}
 
 	@Operation(operationId = "updateEvent", tags = "일정", summary = "B05 · 일정 수정",
-			description = "기존 비용을 새 예상액으로 교체합니다. 정산이 끝난 일정은 예상액을 그대로 유지하고 NONE으로 제목과 날짜만 변경할 수 있습니다.")
+			description = "기존 비용을 새 예상액으로 교체합니다. 정산이 끝난 일정은 예상액을 그대로 유지하고 NONE으로 제목·날짜·시간·분류를 변경할 수 있습니다.")
 	@io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = @Content(
 			schema = @Schema(ref = "#/components/schemas/EventSaveRequest"),
 			examples = @ExampleObject(value = BudgetExamples.UPDATE)))

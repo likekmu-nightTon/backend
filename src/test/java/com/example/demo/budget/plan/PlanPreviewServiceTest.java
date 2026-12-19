@@ -22,7 +22,7 @@ class PlanPreviewServiceTest {
 	private static PlanPreviewRequest uniform(long amount, Priority choice) {
 		var last = new EnumMap<Category, Long>(Category.class);
 		var priority = new EnumMap<Category, Priority>(Category.class);
-		for (Category category : Category.values()) {
+		for (Category category : Category.planKeys(true, false)) {
 			last.put(category, amount);
 			priority.put(category, choice);
 		}

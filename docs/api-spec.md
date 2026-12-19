@@ -1,10 +1,10 @@
 # 머니플랜 모바일 앱 API 명세서 및 DB 설계
 
-**v1.2 제안안**  /  MySQL 8.4  /  2026-12-19  /  12시간 해커톤  /  백엔드 2명, 프론트엔드 1명, 디자인 1명
+**v1.4**  /  MySQL 8.4  /  2026-12-20  /  12시간 해커톤  /  백엔드 2명, 프론트엔드 1명, 디자인 1명
 
-[역할 분담](#owners) · [API 목록](#routes) · [공통 규칙](#common) · [홈과 월간 계획](#plan) · [일반 지출](#expenses) · [일정](#events) · [정산](#settlement) · [오류](#errors) · [검수](#qa)
+[역할 분담](#owners) · [API 목록](#routes) · [공통 규칙](#common) · [홈과 월간 계획](#plan) · [일반 지출](#expenses) · [일정](#events) · [정산](#settlement) · [오류](#errors) · [검수](#qa) · [확장 API](#finance) · [예산과 목표 이월](#extended)
 
-[ERD](#erd) · [DB 테이블 명세](#tables) · [API별 DB 접근](#storage) · [테이블 생성 SQL](#ddl)
+[ERD](#erd) · [DB 테이블 명세](#tables) · [API별 DB 접근](#storage) · [테이블 생성 SQL](#ddl) · [수입·고정비·목표·절약·캘린더 확장](#finance)
 
 기능명세서 H01~H06을 기준으로 한다. **일반 지출은 먼저 저장하고 초과분을 조정한다. 새 일정은 비용을 미리 계산한 뒤 사용자가 확정할 때 저장한다.** 실제 지출을 정산하면 해당 일정의 예상 비용을 실제 금액으로 교체한다.
 
@@ -76,8 +76,8 @@
 <a id="common"></a>
 ## 3. 공통 규칙
 
-- 시연용 사용자 1명, 월별 예산 1개, 목표 최대 1개를 가정한다. 로그인과 금융기관 연동은 범위에서 제외한다. 실제 금융정보 없이 시연한다.
-- JSON은 UTF-8을 사용한다. 본문이 있는 요청은 `Content-Type: application/json`을 보낸다. GET과 DELETE에는 본문이 없다. 별도 쿼리 파라미터는 없다.
+- 시연용 사용자 1명, 월별 예산 1개, 여러 목표 중 대표 목표 1개를 기준으로 한다. 목표가 없어도 된다. 로그인과 금융기관 연동은 범위에서 제외한다. 실제 금융정보 없이 시연한다.
+- JSON은 UTF-8을 사용한다. 본문이 있는 요청은 `Content-Type: application/json`을 보낸다. GET과 DELETE에는 본문이 없다. 통합 내역과 외부 일정 조회의 쿼리 값은 14절을 참고한다.
 - `month`는 `YYYY-MM`, 날짜는 `YYYY-MM-DD`, 날짜 기준은 한국 시간이다. 지출일과 일정일은 경로의 월에 속해야 한다. 목표일은 다른 달도 가능하다.
 - 금액은 원 단위 정수다. 일반 지출과 목표 금액은 1원 이상이다. 나머지 입력 금액은 0원 이상이다. 잔액과 변화량은 음수도 허용한다. ID는 서버가 발급한 양의 정수다.
 - 입력 금액은 각각 1조 원(1,000,000,000,000원)까지 허용한다. 월 수입, 지난달 지출, 이번 달 항목별 예산, 일정 비용, 실제 지출은 각 그룹의 합계에도 같은 상한을 적용한다. 일정 비용은 미정산 일정의 예상액과 정산한 일정의 실제액을 합산한다. 실제 지출은 일반 지출과 정산한 일정의 실제액을 합산한다.
@@ -96,8 +96,8 @@ X-Plan-Version: 1
 ### 저장과 재시도
 
 1. 월별 버전은 계획·지출·일정·정산 중 하나를 저장할 때마다 1씩 증가한다. 관련 변경 여러 개를 한 번에 반영해도 1만 증가한다.
-2. 서버는 저장 직전에 DB의 버전과 요청 버전을 비교한다. 다르면 `409 STALE_VERSION`을 반환하고 저장하지 않는다. 다른 달의 버전에는 영향이 없다.
-3. 선택지 확정 시 서버가 같은 입력으로 다시 계산한다. 클라이언트는 `optionCode`만 선택하며 조정 금액을 직접 보내지 않는다. 미리보기 후 입력값을 바꾸면 다시 미리본다.
+2. 서버는 저장 직전에 DB의 버전과 요청 버전을 비교한다. 다르면 `409 STALE_VERSION`을 반환하고 저장하지 않는다. 목표 잔액이 바뀌면 이월된 후속 월의 버전도 바뀐다. 15.5절을 참고한다.
+3. 선택지 확정 시 서버가 같은 입력으로 다시 계산한다. 단일 조정은 `optionCode`를 사용한다. B02 분할 배분의 금액은 14절에 따라 검증한다. 미리보기 후 입력값을 바꾸면 다시 미리본다.
 4. 통신이 끊기면 같은 버전으로만 재시도한다. 409가 오면 A01과 관련 목록을 다시 조회해 이미 반영됐는지 확인한다. 새 버전으로 자동 재전송하지 않는다.
 5. 미리보기와 취소는 데이터를 바꾸지 않는다. 일반 지출을 저장한 뒤 경고를 닫으면 이미 기록한 지출은 유지한다.
 
@@ -165,7 +165,7 @@ A02는 입력용 예시만 반환한다. 저장된 데이터를 바꾸지 않는
 | 필드 | 타입 | 규칙 |
 |---|---|---|
 | `income` | 객체 | `allowance` 용돈, `partTime` 아르바이트비, `other` 장학금·상금 등 기타 수입. 없는 항목은 0 |
-| `last` | 항목별 정수 | 지난달 지출. 7개 코드를 모두 포함 |
+| `last` | 항목별 정수 | 지난달 지출. 공통 6개와 `CAFE`, `SOCIAL` 중 하나 이상을 포함 |
 | `priority` | 항목별 문자열 | 각 항목에 `ESSENTIAL` 필수, `KEEP` 유지, `REDUCE` 줄이기, `INCREASE` 늘리기 중 하나 |
 | `budget` | 항목별 정수 | 사용자가 최종 확정한 이번 달 생활비. 자동 생성 후 직접 수정 가능 |
 | `goal` | 객체 또는 `null` | 목표가 없으면 `null`. 있으면 이름, 목표일, 목표 금액, 현재 저축액, 이번 달 추가 저축 계획액을 모두 포함 |
@@ -200,6 +200,7 @@ A03은 보낸 계획만 교체한다. 이미 저장한 지출과 일정은 유�
 | 구독비 | `SUBSCRIPTION` | 10,000원 | 금액만 표시 |
 | 쇼핑 | `SHOPPING` | 20,000원 | 금액만 표시 |
 | 카페 | `CAFE` | 20,000원 | 커피 5,000원 |
+| 약속·행사 | `SOCIAL` | 20,000원 | 금액만 표시 |
 | 생필품 | `DAILY` | 10,000원 | 금액만 표시 |
 | 취미 | `HOBBY` | 10,000원 | 금액만 표시 |
 
@@ -209,19 +210,20 @@ A03은 보낸 계획만 교체한다. 이미 저장한 지출과 일정은 유�
 
 | 응답 필드 | 계산과 표시 기준 |
 |---|---|
-| `incomeTotal` | 용돈 + 아르바이트비 + 기타 수입 |
-| `budgetTotal` | 7개 항목의 예산 합계 |
-| `categories[].spent` | 해당 항목의 일반 지출 누계. 일정 정산액 제외 |
-| `categories[].remaining` | 항목 예산 − 해당 항목 일반 지출 누계. 음수면 초과 |
-| `livingCost` | 각 항목에서 예산과 지출 누계 중 큰 값을 고른 뒤 합산 |
-| `eventCost` | 일정마다 `actualAmount`가 `null`이면 `expectedAmount`, 아니면 `actualAmount`를 합산 |
+| `incomeTotal` | 용돈 + 아르바이트비 + 기타 수입 + 개별 추가 수입 |
+| `budgetTotal` | 계획에 포함된 7~8개 항목의 예산 합계 |
+| `categories[].spent` | 해당 항목의 일반 지출 누계 + 같은 항목으로 정산한 일정의 실제액 |
+| `categories[].reserved` | 해당 항목에 배정한 미정산 일정의 예상액 합계. 0이면 생략 |
+| `categories[].remaining` | 항목의 변동 예산 − `spent` − `reserved`. 음수면 초과 |
+| `livingCost` | 각 항목의 `max(변동 예산, spent + reserved)` 합계에서 해당 항목들에 배정된 일정 비용을 뺀 값 |
+| `eventCost` | 각 일정의 실제액을 합산하며 미정산이면 예상액을 쓰고 둘 다 없으면 0원으로 계산 |
 | `actualSpent` | 일반 지출 합계 + 정산 완료 일정의 실제 지출 합계 |
-| `available` | `incomeTotal − livingCost − eventCost − monthlySaving`. 음수면 절댓값을 부족액으로 표시 |
+| `available` | `incomeTotal − livingCost − eventCost − fixedCost − 모든 목표의 남은 monthlySaving − deposited`. 음수면 절댓값을 부족액으로 표시 |
 | `daysLeft` | 목표일 − 한국 기준 오늘. 0은 D-Day, 음수는 지난 일수 |
 | `currentRate` | `savedAmount / targetAmount × 100` |
 | `projectedRate` | `(savedAmount + monthlySaving) / targetAmount × 100` |
 
-비율은 퍼센트 단위로 소수 첫째 자리까지 반올림한다. 목표가 없으면 저축 계획액은 0으로 계산하고 남은 일수와 달성률은 `null`로 반환한다. 추가 저축은 `monthlySaving`만 변경한다. 저축 실적 `savedAmount`는 사용자가 직접 바꾼다.
+비율은 퍼센트 단위로 소수 첫째 자리까지 반올림한다. 목표가 없으면 저축 계획액은 0으로 계산하고 남은 일수와 달성률은 `null`로 반환한다. 정산 시 선택한 추가 저축은 대표 목표의 `monthlySaving`만 변경한다. `savedAmount`는 기존 저축액과 14절의 실제 적립 내역을 합산한다.
 
 <a id="expenses"></a>
 ## 5. 일반 지출과 예산 초과 경고
@@ -275,7 +277,7 @@ A05의 201 응답 예시다. 초기 계획 저장 후 카페 5만 원을 이미 
 
 - A06은 기존 지출을 교체한다. 예를 들어 `PUT /expenses/31`에 `{"date":"2026-12-19","category":"CAFE","amount":10000}`을 보내면 누계가 6만 원이 된다. 200 응답은 `{"version":4,"expenseId":31,"warnings":[]}`이다.
 - A07은 `DELETE /expenses/31`을 본문 없이 보낸다. 위 수정 직후 삭제하면 누계가 5만 원이 된다. 200 응답은 `{"version":5,"expenseId":31,"warnings":[]}`이다.
-- `warnings`는 저장 후 초과 중인 모든 항목이다. A01에도 같은 배열을 반환한다. 누계가 예산과 같으면 경고하지 않는다. 월 전체 부족액은 별도로 `summary.available`에서 확인한다.
+- `warnings`는 저장 후 초과 중인 모든 항목이다. A01에도 같은 배열을 반환한다. 일반 지출과 해당 항목의 일정 비용 합계가 변동 예산과 같으면 경고하지 않는다. 월 전체 부족액은 별도로 `summary.available`에서 확인한다.
 
 ### B02  POST `/adjustments`
 
@@ -296,7 +298,7 @@ A05의 201 응답 예시다. 초기 계획 저장 후 카페 5만 원을 이미 
 | `savingDelta`, `expectedDelta` | 이번 달 저축 계획액과 일정 예상액의 증감. 변경이 없으면 0 |
 | `availableAfter`, `projectedRateAfter` | 이 안을 적용한 뒤의 여유 금액과 예상 달성률. 목표가 없으면 달성률은 `null` |
 
-절감안의 재원은 `REDUCE`로 설정한 항목의 미사용분으로 제한한다. 이미 쓴 금액 아래로 예산을 내리지 않는다. 여유 금액 사용은 충당 가능한 경우에만 제안한다. 유효한 안이 없으면 `options: []`를 반환하고 앱은 초과액과 지출 계획 수정 경로를 보여 준다. 경고를 닫으면 B02를 호출하지 않는다.
+절감안의 재원은 `REDUCE`로 설정한 항목의 미사용분으로 제한한다. 이미 썼거나 일정에 예약한 금액은 줄일 수 없다. 여유 금액 사용은 충당 가능한 경우에만 제안한다. 유효한 안이 없으면 `options: []`를 반환하고 앱은 초과액과 지출 계획 수정 경로를 보여 준다. 경고를 닫으면 B02를 호출하지 않는다.
 
 <a id="events"></a>
 ## 6. 일정 등록, 수정, 삭제
@@ -315,7 +317,7 @@ A05의 201 응답 예시다. 초기 계획 저장 후 카페 5만 원을 이미 
 }
 ```
 
-`actualAmount`가 `null`이면 `PLANNED`, 0원 이상이면 `SETTLED`다. 정산한 뒤에도 원래 예상액을 보관해 비교에 사용한다.
+실제액이 0원 이상이면 `SETTLED`다. 미정산 일정은 예상액이 없으면 `UNESTIMATED`, 0원 이상이면 `PLANNED`다. 정산한 뒤에도 원래 예상액을 보관해 비교에 사용한다.
 
 ### B03  POST `/events/preview`
 
@@ -345,10 +347,10 @@ A05의 201 응답 예시다. 초기 계획 저장 후 카페 5만 원을 이미 
 }
 ```
 
-- `availableBefore`는 원래 여유 금액이다. `availableBeforeAdjustment`는 요청한 일정 변경만 가정한 값이다. `shortfall`은 `max(0, -availableBeforeAdjustment)`다.
-- 부족액이 0원이면 `WITHIN_BUDGET`과 `options: []`를 반환한다. 이때 등록·수정은 `optionCode: "NONE"`으로 확정한다.
-- 부족액이 있으면 `OVER_BUDGET`과 가능한 선택지만 반환한다. 확정 시 서버가 다시 계산해 부족액을 해소하는 안만 받는다. 가능한 안이 없으면 비용 또는 월 계획을 직접 수정한다.
-- 수정은 해당 일정의 기존 비용을 먼저 제외하고 대체 비용을 넣는다. 정산 완료 일정은 제목과 날짜만 바꿀 수 있다. 예상액을 유지하고 실제 지출 수정은 B07·B08을 사용한다.
+- `availableBefore`는 원래 여유 금액이다. `availableBeforeAdjustment`는 요청한 일정 변경만 가정한 값이다. `shortfall`은 월 부족액과 이번 일정으로 발생한 항목 부족액 중 큰 값이다. 항목별 계산은 15.3절을 참고한다.
+- 예상액이 없으면 `UNESTIMATED`로 표시하고 `NONE`으로 등록한다. 예상액이 있고 부족액이 0원이면 `WITHIN_BUDGET`과 `options: []`를 반환한다. 이때 등록·수정은 `optionCode: "NONE"`으로 확정한다.
+- 예상액이 있고 부족액이 있으면 `OVER_BUDGET`과 가능한 선택지만 반환한다. 확정 시 서버가 다시 계산해 부족액을 해소하는 안만 받는다. 가능한 안이 없으면 비용 또는 월 계획을 직접 수정한다.
+- 수정은 해당 일정의 기존 비용을 먼저 제외하고 대체 비용을 넣는다. 정산 완료 일정은 제목·날짜·시간·분류를 변경할 수 있다. 예상액을 유지하고 실제 지출 수정은 B07·B08을 사용한다.
 - 삭제 미리보기는 해당 비용을 제외한 후의 금액을 보여 준다. 삭제에는 조정안을 적용하지 않으며 `options`는 항상 빈 배열이다. 취소하면 B04~B06을 호출하지 않는다.
 
 ### B04  POST `/events`
@@ -415,6 +417,7 @@ B04 다음에 수정하는 예시다. `PUT /events/41`에 버전 2와 아래 본
 | 조건 | 상태와 처리 |
 |---|---|
 | `difference = expectedAmount − actualAmount`가 양수 | `UNDER`. 저축, `INCREASE` 항목 증액, 해당 일정에서 줄인 예산 복구, 잔액 유지 중 가능한 선택지 제시 |
+| 예상액 없음 | `UNESTIMATED`. `difference`는 null이며 실제 지출은 그대로 정산 가능 |
 | 차액이 0 | `EXACT`. 이번 정산으로 부족액이 생기지 않으면 `NONE`으로 정산 |
 | 차액이 음수 | `OVER`. 여유 금액으로 충당하고도 부족하면 절감안 제시. 초과 지출 자체는 저장 가능 |
 
@@ -446,7 +449,7 @@ B04 다음에 수정하는 예시다. `PUT /events/41`에 버전 2와 아래 본
 - A01은 `eventCost=90000`, `actualSpent=90000`, `available=0`, `plan.goal.monthlySaving=130000`, `currentRate=40`, `projectedRate=66`을 반환한다. 현재 저축액은 20만 원이다.
 - A04에는 `EVENT` 한 건이 보이고 A08은 `SETTLED` 상태로 갱신된다. 일반 지출 행을 추가하지 않는다.
 - B04·B05에서 절감한 항목과 금액을 일정에 함께 기록해 복구 한도를 계산한다. 복구된 금액은 다시 복구할 수 없다. 정산 수정 시 이전에 확정한 예산 배분은 유지한다.
-- 추가로 배분할 수 있는 금액은 예상 대비 절약액, 직전 반영액 대비 감소액, 반영 후 양수인 여유 금액 중 가장 작은 값이다. 셋 중 하나라도 0 이하라면 추가 배분을 허용하지 않는다. 동일 금액으로 재정산할 때는 `NONE`만 허용한다.
+- 추가로 배분할 수 있는 금액은 예상 대비 절약액, 직전 반영액 대비 감소액, 반영 후 여유 금액과 해당 항목에서 풀린 예산의 합 중 가장 작은 값이다. 셋 중 하나라도 0 이하라면 추가 배분을 허용하지 않는다. 동일 금액으로 재정산할 때는 `NONE`만 허용한다.
 
 <a id="errors"></a>
 ## 8. 오류 응답
@@ -464,14 +467,14 @@ B04 다음에 수정하는 예시다. `PUT /events/41`에 버전 2와 아래 본
 | HTTP | code | 발생 조건 및 앱 처리 |
 |---:|---|---|
 | 400 | `INVALID_REQUEST` | JSON 형식 오류나 필수 헤더 누락. 요청 형식을 확인한다. |
-| 404 | `NOT_FOUND` | 해당 월에 요청한 지출 또는 일정 ID가 없다. 목록을 갱신한다. |
+| 404 | `NOT_FOUND` | 해당 월에 요청한 지출·일정·수입·고정비·목표가 없다. B02에서 잘못된 목표 ID를 보내면 `field`는 `leftover.goalId`다. 목록을 갱신한다. |
 | 409 | `PLAN_REQUIRED` | 계획을 저장하기 전 지출·일정 작업 요청. A03으로 먼저 저장한다. A04·A08의 첫 조회는 빈 목록을 반환한다. |
 | 409 | `STALE_VERSION` | 다른 요청이 월 데이터를 변경했다. 최신 상태를 다시 조회한다. |
 | 409 | `INVALID_OPTION` | 선택지가 사라졌거나 현재 예산에서 적용할 수 없다. 미리보기를 다시 요청한다. |
 | 409 | `SETTLED_EVENT` | 정산한 일정의 예상액 변경 시도. 실제 지출 수정으로 안내한다. |
 | 422 | `INVALID_AMOUNT` | 음수, 소수, 일반 지출 0원, 목표 금액 0원, 개별 금액 또는 월별 합계의 상한 초과 |
 | 422 | `INVALID_DATE` | 존재하지 않는 날짜 또는 경로의 월과 다른 지출일·일정일 |
-| 422 | `INVALID_FIELD` | 필수값 누락, 빈 이름, 알 수 없는 코드, 7개 항목 중 일부 누락 |
+| 422 | `INVALID_FIELD` | 필수값 누락, 빈 이름, 알 수 없는 코드 또는 항목 구성 불일치 |
 | 500 | `SAVE_FAILED` | 저장 실패. 관련 변경을 모두 취소하고 입력값을 유지해 재시도를 안내한다. |
 
 예산 초과는 정상적인 계산 결과다. 이미 쓴 지출은 A05의 201과 경고로 전달하고, 아직 등록하지 않은 일정은 B03의 200과 `OVER_BUDGET`으로 전달한다.
@@ -503,17 +506,24 @@ B04 다음에 수정하는 예시다. `PUT /events/41`에 버전 2와 아래 본
 - 수입·지출 계획·목표는 한 번의 `PUT /plan`으로 저장한다. 목표 없이 시작하는 경우를 위해 `goal: null`을 허용한다.
 - 일반 지출 경고 기준은 항목별 월 누계가 예산을 초과하는 시점이다. 일반 지출 조정 시 카테고리 간 이동과 여유 금액 사용을 지원한다.
 - 일정은 한 건당 실제 지출 총액 한 개로 정산한다. 여러 번 결제한 약속은 합계를 입력한다. 정산한 일정의 표시 날짜는 일정일을 따른다.
-- 이 문서는 개발 전 합의용 API 계약이다. 경로, 필드명, 버전 헤더와 선택지 코드는 팀에서 사용할 제안값이다.
+- 기본 시나리오는 A01~A08과 B01~B08을 사용하며 14절에서 확장 계약을 설명한다.
 
 <a id="erd"></a>
 ## 10. ERD와 데이터 저장 구조
 
-기능명세서의 사용자 1명과 월별 계획 1개를 기준으로 **MySQL 8.4의 InnoDB 테이블 6개**를 제안한다. `month`가 한 달의 계획을 식별한다. 로그인과 다중 사용자를 추가할 때는 사용자 식별자를 월별 키와 조회 조건에 포함해야 한다.
+기능명세서의 사용자 1명과 월별 계획 1개를 기준으로 **MySQL 8.4의 InnoDB 테이블 12개**를 사용한다. `month`가 한 달의 계획을 식별한다. 로그인과 다중 사용자를 추가할 때는 사용자 식별자를 월별 키와 조회 조건에 포함해야 한다.
 
 ```mermaid
 erDiagram
-    monthly_plans ||--|{ category_budgets : "항목별 예산 7개"
-    monthly_plans ||--o| savings_goals : "저축 목표 최대 1개"
+    monthly_plans ||--|{ category_budgets : "항목별 예산 7~8개"
+    monthly_plans ||--o| savings_goals : "기존 단일 목표"
+    monthly_plans ||--o{ goal_accounts : "대표 및 추가 목표"
+    monthly_plans ||--o{ fixed_expenses : "반복 고정비"
+    monthly_plans ||--o{ additional_incomes : "추가 수입"
+    goal_accounts |o--o{ additional_incomes : "목표 배정"
+    goal_accounts ||--o{ goal_deposits : "저축 원장"
+    goal_accounts ||--o| automatic_savings : "월말 설정과 결과"
+    events ||--o| event_details : "분류와 시간"
     monthly_plans ||--o{ events : "월별 일정"
     category_budgets ||--o{ expenses : "일반 지출"
     events ||--o{ event_cuts : "일정별 절감 내역"
@@ -568,8 +578,8 @@ erDiagram
 
 | 부모 테이블 | 자식 테이블 | 관계와 의미 |
 |---|---|---|
-| `monthly_plans` | `category_budgets` | 월마다 항목 7개를 하나씩 저장한다. A03이 7개를 모두 검증한 뒤 한 번에 저장한다. |
-| `monthly_plans` | `savings_goals` | 월별로 0개 또는 1개다. 목표가 없으면 API는 `goal: null`을 반환한다. |
+| `monthly_plans` | `category_budgets` | 월마다 항목 7~8개를 저장한다. A03이 세 객체의 구성을 확인한 뒤 한 번에 저장한다. |
+| `monthly_plans` | `savings_goals` | 기존 월의 첫 변경 시 goal_accounts로 이전한다. 목표가 없으면 API는 `goal: null`을 반환한다. |
 | `monthly_plans` | `events` | 한 달에 여러 일정을 등록할 수 있다. 일정 한 건에는 실제 지출 총액을 한 번만 기록한다. |
 | `category_budgets` | `expenses` | 한 항목에 여러 건의 일반 지출이 연결된다. 월과 항목을 함께 참조한다. |
 | `events`, `category_budgets` | `event_cuts` | 하나의 일정에 여러 항목을 연결하고 항목별 감액·복구 누계를 기록한다. 두 외래 키가 같은 월을 공유한다. |
@@ -601,14 +611,14 @@ erDiagram
 | 컬럼 | 타입 | 키 | NULL 허용 | 기본값 | API 필드와 제약 |
 |---|---|---|---|---|---|
 | `month` | CHAR(7) | PK, FK | 아니요 | 필수 | `monthly_plans.month` 참조 |
-| `category` | VARCHAR(16) | PK | 아니요 | 필수 | `FOOD`, `TRANSIT`, `SUBSCRIPTION`, `SHOPPING`, `CAFE`, `DAILY`, `HOBBY` |
+| `category` | VARCHAR(16) | PK | 아니요 | 필수 | `FOOD`, `TRANSIT`, `SUBSCRIPTION`, `SHOPPING`, `CAFE`, `DAILY`, `HOBBY`, `SOCIAL` |
 | `last_amount` | BIGINT | — | 아니요 | 필수 | `plan.last[category]`, 지난달 지출 ≥ 0 |
 | `priority` | VARCHAR(16) | — | 아니요 | 필수 | `plan.priority[category]`, `ESSENTIAL`, `KEEP`, `REDUCE`, `INCREASE` 중 하나 |
 | `budget_amount` | BIGINT | — | 아니요 | 필수 | `plan.budget[category]`, 조정 결과를 포함한 현재 예산 ≥ 0 |
 
-`(month, category)`로 중복을 막는다. A03은 세 객체의 키가 모두 같은 7개인지 확인한다. 예산을 재저장할 때 기존 행을 갱신해 일반 지출과 절감 내역의 연결을 유지한다.
+`(month, category)`로 중복을 막는다. A03은 세 객체의 키가 모두 같은 7~8개인지 확인한다. 예산을 재저장할 때 기존 행을 갱신해 일반 지출과 절감 내역의 연결을 유지한다.
 
-### 11.3  `savings_goals` — 월별 저축 목표
+### 11.3  `savings_goals` — 기존 단일 저축 목표
 
 | 컬럼 | 타입 | 키 | NULL 허용 | 기본값 | API 필드와 제약 |
 |---|---|---|---|---|---|
@@ -619,7 +629,7 @@ erDiagram
 | `saved_amount` | BIGINT | — | 아니요 | 0 | `goal.savedAmount`, 사용자가 기록한 저축 실적 ≥ 0 |
 | `monthly_saving` | BIGINT | — | 아니요 | 0 | `goal.monthlySaving`, 이번 달 추가 저축 계획 ≥ 0 |
 
-A03에 `goal: null`을 보내면 해당 월의 목표 행만 삭제한다. B08에서 `ADD_SAVING`을 적용할 때는 `monthly_saving`에만 더한다.
+A03에 `goal: null`을 보내면 해당 월의 대표 목표에 14절의 삭제 규칙을 적용한다. B08에서 `ADD_SAVING`을 적용할 때는 `monthly_saving`에만 더한다.
 
 ### 11.4  `expenses` — 일반 지출
 
@@ -642,10 +652,10 @@ A03에 `goal: null`을 보내면 해당 월의 목표 행만 삭제한다. B08�
 | `month` | CHAR(7) | FK | 아니요 | 필수 | `monthly_plans.month` 참조 |
 | `title` | VARCHAR(100) | — | 아니요 | 필수 | `title`, 공백만 입력할 수 없음 |
 | `event_date` | DATE | — | 아니요 | 필수 | `date`, `YYYY-MM-DD`. 경로의 월과 일치 |
-| `expected_amount` | BIGINT | — | 아니요 | 필수 | `expectedAmount`, 확정한 예상 비용 ≥ 0 |
+| `expected_amount` | BIGINT | — | **예** | `NULL` | `expectedAmount`, 미입력은 `NULL`, 입력 시 0 이상 |
 | `actual_amount` | BIGINT | — | **예** | `NULL` | `actualAmount`, 미정산은 `NULL`, 정산 완료는 0 이상 |
 
-`UNIQUE(month, event_id)`를 두어 절감 내역이 같은 달의 일정을 참조하도록 한다. 일정 비용에는 `COALESCE(actual_amount, expected_amount)`를 사용한다. 0원으로 정산한 일정은 실제 지출 0원으로 계산한다.
+`UNIQUE(month, event_id)`를 두어 절감 내역이 같은 달의 일정을 참조하도록 한다. 일정 비용에는 `COALESCE(actual_amount, expected_amount, 0)`를 사용한다. 0원으로 정산한 일정은 실제 지출 0원으로 계산한다.
 
 ### 11.6  `event_cuts` — 일정별 항목 감액과 복구 한도
 
@@ -670,20 +680,20 @@ A03에 `goal: null`을 보내면 해당 월의 목표 행만 삭제한다. B08�
 |---|---|---|
 | 백엔드 1 | A01 | 계획, 항목 예산, 목표, 일반 지출, 일정을 같은 시점의 데이터로 읽고 `calculate` 호출 |
 | 백엔드 1 | A02 | 고정 예시 반환. DB 변경 없음 |
-| 백엔드 1 | A03 | `monthly_plans`, `category_budgets` 7행, 선택한 `savings_goals`를 한 번에 저장 |
+| 백엔드 1 | A03 | `monthly_plans`, `category_budgets` 7~8행, 이월 목표와 대표 `goal_accounts`를 한 번에 저장 |
 | 백엔드 1 | A04 | `expenses`와 정산된 `events`를 `UNION ALL`로 조회 |
 | 백엔드 1 | A05~A07 | `expenses` 한 건 등록·수정·삭제 후 해당 월의 경고 재계산 |
-| 백엔드 1 | A08 | `events`에서 날짜순 조회. `actual_amount IS NULL`로 상태 구분 |
+| 백엔드 1 | A08 | `events`와 `event_details`에서 날짜순 조회. 실제액과 예상액으로 상태 구분 |
 | 백엔드 2 | B01 | 요청의 지난달 지출과 우선순위만으로 초안 계산 |
-| 백엔드 2 | B02 | `expenses` 누계를 기준으로 `category_budgets`의 초과 항목과 재원 항목을 함께 조정 |
+| 백엔드 2 | B02 | 일반 지출과 일정 비용을 반영한 `category_budgets` 조정. 남은 금액의 목표 적립은 `goal_deposits`에 함께 기록 |
 | 백엔드 2 | B03, B07 | 월별 데이터와 `event_cuts`의 복구 가능액 조회. 변경 없이 계산 |
-| 백엔드 2 | B04, B05 | `events` 저장. 선택에 따라 `category_budgets`, `event_cuts`, `savings_goals`도 반영 |
+| 백엔드 2 | B04, B05 | `events` 저장. 선택에 따라 `category_budgets`, `event_cuts`, `goal_accounts`, `event_details`도 반영 |
 | 백엔드 2 | B06 | `events` 삭제. 해당 `event_cuts`는 외래 키로 함께 삭제 |
 | 백엔드 2 | B08 | `events.actual_amount` 갱신. 선택에 따라 `monthly_saving`, 항목 예산, 복구 누계를 같은 트랜잭션에 반영 |
 
 ### 저장 충돌과 실패 처리
 
-1. 백엔드 1은 `saveMonth`에서 같은 DB 연결로 `START TRANSACTION`을 실행한다. 모든 읽기와 변경은 경로의 `month`로 범위를 제한한다.
+1. 백엔드 1은 `saveMonth`에서 같은 DB 연결로 `START TRANSACTION`을 실행한다. 기본 범위는 경로의 `month`다. 고정비와 목표 이월은 직전 계획을 조회하고, 누적 목표 잔액 변경은 연결된 후속 월까지 같은 트랜잭션으로 처리한다.
 2. 첫 A03은 요청 버전이 0일 때 `monthly_plans`에 버전 1로 삽입한다. 동시 요청으로 같은 월의 기본 키가 중복되면 롤백하고 `409 STALE_VERSION`을 반환한다.
 3. 기존 월은 아래 조건부 갱신을 먼저 한 번 실행한다. `?`에 요청 월과 `X-Plan-Version` 정수값을 순서대로 바인딩한다. 영향받은 행이 0개이면 월 존재 여부를 확인하고 롤백한다. 월이 없으면 `PLAN_REQUIRED`, 버전이 다르면 `STALE_VERSION`을 반환한다.
 4. 버전 확인에 성공하면 같은 트랜잭션에서 `loadMonth`로 최신 데이터와 `eventCuts`를 읽는다. 백엔드 2는 조정안을 다시 검증한다. 관련 행을 모두 저장하고 `COMMIT`한 다음 새 버전을 응답한다.
@@ -711,7 +721,7 @@ WHERE `month` = ? AND version = ?;
 <a id="ddl"></a>
 ## 13. MySQL 8.4 테이블 생성 SQL
 
-아래 SQL은 개발용 `moneyplan` 스키마에 테이블 6개와 조회용 인덱스 4개를 처음 생성하는 예시다. 이미 팀에서 만든 빈 스키마를 쓴다면 첫 두 문장을 생략하고 해당 스키마를 선택한 뒤 `CREATE TABLE`부터 실행한다. 앱의 DB 연결 문자 집합은 `utf8mb4`로 설정한다.
+아래 SQL은 개발용 `moneyplan` 스키마에 테이블 12개와 인덱스를 생성하는 예시다. 이미 팀에서 만든 빈 스키마를 쓴다면 첫 두 문장을 생략하고 해당 스키마를 선택한 뒤 `CREATE TABLE`부터 실행한다. 앱의 DB 연결 문자 집합은 `utf8mb4`로 설정한다.
 
 테이블 생성은 12절의 데이터 저장 트랜잭션과 분리한다. MySQL에서 `CREATE TABLE`은 [암시적 커밋](https://dev.mysql.com/doc/refman/8.4/en/implicit-commit.html)을 일으킨다. 테이블 간 키의 타입과 정렬 규칙은 [외래 키 조건](https://dev.mysql.com/doc/refman/8.4/en/create-table-foreign-keys.html)에 맞췄다. 금액과 복구 한도는 [CHECK 제약조건](https://dev.mysql.com/doc/refman/8.4/en/create-table-check-constraints.html)으로 검증한다.
 
@@ -723,7 +733,10 @@ CREATE DATABASE IF NOT EXISTS moneyplan
     CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin;
 USE moneyplan;
 
-CREATE TABLE monthly_plans (
+-- MoneyPlan schema (API spec v1.4, section 13)
+-- Runs on every server start; IF NOT EXISTS keeps existing data.
+
+CREATE TABLE IF NOT EXISTS monthly_plans (
     `month`       CHAR(7) NOT NULL,
     allowance     BIGINT NOT NULL DEFAULT 0,
     part_time     BIGINT NOT NULL DEFAULT 0,
@@ -739,7 +752,7 @@ CREATE TABLE monthly_plans (
     CONSTRAINT ck_plan_version CHECK (version >= 1)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
-CREATE TABLE category_budgets (
+CREATE TABLE IF NOT EXISTS category_budgets (
     `month`        CHAR(7) NOT NULL,
     category       VARCHAR(16) NOT NULL,
     last_amount    BIGINT NOT NULL,
@@ -748,9 +761,9 @@ CREATE TABLE category_budgets (
     PRIMARY KEY (`month`, category),
     CONSTRAINT fk_budget_plan FOREIGN KEY (`month`)
         REFERENCES monthly_plans (`month`),
-    CONSTRAINT ck_budget_category CHECK (category IN (
+    CONSTRAINT ck_budget_category_v2 CHECK (category IN (
         'FOOD', 'TRANSIT', 'SUBSCRIPTION', 'SHOPPING',
-        'CAFE', 'DAILY', 'HOBBY'
+        'CAFE', 'DAILY', 'HOBBY', 'SOCIAL'
     )),
     CONSTRAINT ck_budget_priority CHECK (priority IN (
         'ESSENTIAL', 'KEEP', 'REDUCE', 'INCREASE'
@@ -758,7 +771,7 @@ CREATE TABLE category_budgets (
     CONSTRAINT ck_budget_amounts CHECK (last_amount >= 0 AND budget_amount >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
-CREATE TABLE savings_goals (
+CREATE TABLE IF NOT EXISTS savings_goals (
     `month`         CHAR(7) NOT NULL,
     name            VARCHAR(100) NOT NULL,
     target_date     DATE NOT NULL,
@@ -774,7 +787,7 @@ CREATE TABLE savings_goals (
     )
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
-CREATE TABLE expenses (
+CREATE TABLE IF NOT EXISTS expenses (
     expense_id  BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     `month`     CHAR(7) NOT NULL,
     category    VARCHAR(16) NOT NULL,
@@ -793,12 +806,12 @@ CREATE TABLE expenses (
     CONSTRAINT ck_expense_amount CHECK (amount >= 1)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
-CREATE TABLE events (
+CREATE TABLE IF NOT EXISTS events (
     event_id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     `month`          CHAR(7) NOT NULL,
     title            VARCHAR(100) NOT NULL,
     event_date       DATE NOT NULL,
-    expected_amount  BIGINT NOT NULL,
+    expected_amount  BIGINT NULL,
     actual_amount    BIGINT NULL DEFAULT NULL,
     PRIMARY KEY (event_id),
     UNIQUE KEY uq_events_month_event (`month`, event_id),
@@ -815,7 +828,7 @@ CREATE TABLE events (
     )
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
-CREATE TABLE event_cuts (
+CREATE TABLE IF NOT EXISTS event_cuts (
     `month`          CHAR(7) NOT NULL,
     event_id         BIGINT UNSIGNED NOT NULL,
     category         VARCHAR(16) NOT NULL,
@@ -831,6 +844,107 @@ CREATE TABLE event_cuts (
         cut_amount > 0 AND restored_amount BETWEEN 0 AND cut_amount
     )
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+-- 월별 확장 데이터. 기존 단일 목표는 해당 월을 처음 수정할 때 같은 트랜잭션에서 옮긴다.
+CREATE TABLE IF NOT EXISTS goal_accounts (
+    `month` CHAR(7) NOT NULL,
+    goal_id BIGINT NOT NULL,
+    origin_month CHAR(7) NULL,
+    INDEX idx_goal_series (origin_month, goal_id, `month`),
+    main_slot TINYINT NULL CHECK (main_slot = 1),
+    UNIQUE KEY single_primary (`month`, main_slot),
+    category VARCHAR(24) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    target_date DATE NULL,
+    target_amount BIGINT NOT NULL CHECK (target_amount > 0),
+    opening_saved BIGINT NOT NULL CHECK (opening_saved >= 0),
+    monthly_saving BIGINT NOT NULL CHECK (monthly_saving >= 0),
+    PRIMARY KEY (`month`, goal_id),
+    FOREIGN KEY (`month`) REFERENCES monthly_plans (`month`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS additional_incomes (
+    income_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    `month` CHAR(7) NOT NULL,
+    received_on DATE NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    category VARCHAR(24) NOT NULL,
+    amount BIGINT NOT NULL CHECK (amount > 0),
+    goal_id BIGINT NULL,
+    INDEX income_history (`month`, received_on, income_id),
+    FOREIGN KEY (`month`) REFERENCES monthly_plans (`month`) ON DELETE CASCADE,
+    FOREIGN KEY (`month`, goal_id) REFERENCES goal_accounts (`month`, goal_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS goal_deposits (
+    deposit_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    `month` CHAR(7) NOT NULL,
+    goal_id BIGINT NOT NULL,
+    source VARCHAR(24) NOT NULL,
+    category VARCHAR(24) NULL,
+    amount BIGINT NOT NULL CHECK (amount > 0),
+    deposited_on DATE NOT NULL,
+    tip_id VARCHAR(64) NULL,
+    UNIQUE KEY unique_tip (`month`, tip_id),
+    FOREIGN KEY (`month`, goal_id) REFERENCES goal_accounts (`month`, goal_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS fixed_expenses (
+    fixed_id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    `month` CHAR(7) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    category VARCHAR(24) NOT NULL,
+    amount BIGINT NOT NULL CHECK (amount > 0),
+    cycle VARCHAR(12) NOT NULL,
+    pay_day INT NOT NULL,
+    pay_month INT NULL,
+    included_in_budget BOOLEAN NOT NULL DEFAULT FALSE,
+    FOREIGN KEY (`month`) REFERENCES monthly_plans (`month`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS automatic_savings (
+    `month` CHAR(7) PRIMARY KEY,
+    goal_id BIGINT NOT NULL,
+    processed_on DATE NULL,
+    amount BIGINT NOT NULL DEFAULT 0 CHECK (amount >= 0),
+    FOREIGN KEY (`month`, goal_id) REFERENCES goal_accounts (`month`, goal_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS event_details (
+    `month` CHAR(7) NOT NULL,
+    event_id BIGINT UNSIGNED NOT NULL,
+    category VARCHAR(24) NULL,
+    start_time CHAR(5) NULL,
+    google_event_id VARCHAR(1024) CHARACTER SET ascii COLLATE ascii_bin NULL,
+    PRIMARY KEY (`month`, event_id),
+    UNIQUE KEY unique_calendar_event (`month`, google_event_id),
+    FOREIGN KEY (`month`, event_id) REFERENCES events (`month`, event_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+-- 기존 데이터베이스는 필요한 변경만 한 번 수행한다. 신규 설치와 반복 실행은 DDL을 생략한다.
+SET @mp_upgrade = IF(EXISTS(
+    SELECT 1 FROM information_schema.table_constraints
+    WHERE constraint_schema = DATABASE() AND table_name = 'category_budgets' AND constraint_name = 'ck_budget_category'
+), 'ALTER TABLE category_budgets DROP CHECK ck_budget_category, ADD CONSTRAINT ck_budget_category_v2 CHECK (category IN (''FOOD'',''TRANSIT'',''SUBSCRIPTION'',''SHOPPING'',''CAFE'',''DAILY'',''HOBBY'',''SOCIAL''))', 'DO 0');
+PREPARE mp_stmt FROM @mp_upgrade;
+EXECUTE mp_stmt;
+DEALLOCATE PREPARE mp_stmt;
+
+SET @mp_upgrade = IF(EXISTS(
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'events' AND column_name = 'expected_amount' AND is_nullable = 'NO'
+), 'ALTER TABLE events MODIFY COLUMN expected_amount BIGINT NULL', 'DO 0');
+PREPARE mp_stmt FROM @mp_upgrade;
+EXECUTE mp_stmt;
+DEALLOCATE PREPARE mp_stmt;
+
+SET @mp_upgrade = IF(NOT EXISTS(
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = DATABASE() AND table_name = 'goal_accounts' AND column_name = 'origin_month'
+), 'ALTER TABLE goal_accounts ADD COLUMN origin_month CHAR(7) NULL, ADD INDEX idx_goal_series (origin_month, goal_id, `month`)', 'DO 0');
+PREPARE mp_stmt FROM @mp_upgrade;
+EXECUTE mp_stmt;
+DEALLOCATE PREPARE mp_stmt;
 ```
 
 </details>
@@ -862,3 +976,197 @@ ORDER BY `date` DESC, kind ASC, id DESC;
 | 2만 원 감액 후 2만 원을 복구하고 1원을 더 복구 | 복구 한도 제약이 추가 갱신을 거절한다. |
 | 카페 감액을 적용한 일정을 삭제 | 해당 감액 내역만 함께 삭제되고, 카페 예산과 일반 지출은 유지된다. |
 | 정산 트랜잭션 도중 저장 실패 | 월 버전, 일정 정산액, 저축 계획액, 항목 예산이 모두 직전 상태다. |
+
+<a id="finance"></a>
+## 14. 월별 수입·고정비·목표·절약과 캘린더 확장 (#58)
+
+모든 경로 앞에 `/api/v1/months/{month}`를 붙인다. 월 계획을 먼저 A03으로 생성한다. 변경 요청은 최신 `X-Plan-Version`을 사용한다. 저장 응답은 `{"version":2,"targetId":7}` 형태다. 생성한 수입·고정비·목표의 실제 ID를 받아 이후 요청에 사용한다. 목표 ID는 월별로 조회하며 `originMonth`와 `goalId` 조합으로 이월 관계를 식별한다. 자동 저축 해제는 대상이 없어 0을 돌려준다.
+
+목록은 `{version, items}`, 단건은 `{version, item}`으로 응답한다. 조회를 나눠서 호출할 때 버전이 다르면 최신 상태를 다시 읽는다. 409 이후 금액을 자동으로 재적용하지 않는다.
+
+### 14.1 수입과 지출 계획
+
+| 메서드 | 경로 | 동작 |
+|---|---|---|
+| GET | `/finance` | 월 버전, 추가 수입·고정비·기타 목표의 계획액·이번 달 적립액 합계, 전체 목표, 수입, 고정비, 자동 저축 설정과 추천을 조회한다. |
+| GET, POST | `/incomes` | 날짜 최신순 목록 조회, 추가 수입 등록 |
+| PUT, DELETE | `/incomes/{incomeId}` | 수입 교체 또는 삭제. 기존 목표 연결도 함께 갱신한다. |
+| GET | `/records?filter=ALL` | 월 통합 내역. `ALL`, `INCOME`, `EXPENSE`를 지원한다. |
+| GET, POST | `/fixed-expenses` | 고정비 목록과 월 환산 금액 조회, 고정비 등록 |
+| PUT, DELETE | `/fixed-expenses/{fixedId}` | 고정비 교체 또는 삭제 |
+
+수입은 `PART_TIME`, `ALLOWANCE`, `SECONDHAND`, `SCHOLARSHIP`, `CASHBACK`, `OTHER` 중 하나를 선택한다. 날짜는 경로의 월에 속해야 하고 금액은 양수다. `goalId`를 생략하거나 null로 지정하면 전액을 여유 금액으로 사용한다.
+
+```json
+{"date":"2026-12-15","name":"중고거래","category":"SECONDHAND","amount":30000,"goalId":1}
+```
+
+기본 월 수입은 날짜가 없으므로 `baseIncome`으로 표시한다. `incomeTotal`은 기본 수입과 추가 수입의 합이며 `expenseTotal`은 일반 지출과 정산된 일정의 합이다. 필터는 날짜 내림차순 `items`에만 적용한다. 항목은 `kind`와 `id`로 구분한다. `EVENT`는 실제 지출이 0원이어도 한 건으로 반환한다.
+
+고정비 분류는 `TELECOM`, `SUBSCRIPTION`, `TRANSPORT`, `HOUSING`, `INSURANCE`, `SCHOOL`, `ETC`다.
+
+```json
+{"name":"교통 정기권","category":"TRANSPORT","amount":40000,"cycle":"MONTHLY","payDay":25,"includedInBudget":true}
+```
+
+| 주기 | 결제 시점 | monthlyAmount |
+|---|---|---|
+| WEEKLY | payDay 0~6, 월요일부터 일요일 | 1회 금액 × 4 |
+| MONTHLY | payDay 1~31 | 1회 금액 |
+| YEARLY | payMonth 1~12, payDay 생략 시 1일 | 1회 금액 ÷ 12의 정수 부분 |
+
+`includedInBudget`의 기본값은 false다. 교통비·구독비가 이미 월 예산에 포함돼 있으면 true로 지정한다. 예산 8만 원에 정기권 4만 원이 포함된 경우 변동 교통비는 4만 원이며 정기권을 포함한 총비용은 8만 원이다. 고정비는 계획액이므로 실제 결제를 자동으로 지출 내역에 생성하지 않는다. 새 계획을 처음 저장할 때 가장 가까운 이전 계획의 고정비를 한 번 복사한다. 기존 월의 고정비를 수정해도 이미 생성한 다른 월의 고정비는 바뀌지 않는다.
+
+### 14.2 목표와 적립
+
+| 메서드 | 경로 | 동작 |
+|---|---|---|
+| GET, POST | `/goals` | 대표 목표부터 목록 조회, 목표 생성과 최초 배분 |
+| GET, PUT, DELETE | `/goals/{goalId}` | 상세 조회, 정보 변경, 목표 삭제 |
+| PUT | `/goals/{goalId}/primary` | 본문 없이 대표 목표 지정 |
+| GET | `/goals/{goalId}/history` | 적립 출처와 금액을 날짜순으로 조회 |
+| POST | `/goals/{goalId}/deposits` | 여유 금액·월 저축 계획액·카테고리 절감액을 적립 |
+| GET | `/savings/tips` | 적용할 수 있는 절약 방안과 권장 금액, 최대 감액 한도 |
+| POST | `/goals/{goalId}/tips` | 추천 목록에서 선택한 항목을 목표에 적용 |
+| GET | `/savings/comparison` | 항목별 지난달 지출, 변동 예산, 실지출, 잔액, 예상 지출과 증감, 사용률 |
+
+목표 분류는 `TRAVEL`, `ELECTRONICS`, `EMERGENCY`, `EDUCATION`, `SHOPPING`, `OTHER`다. 첫 목표가 대표로 지정된다. A01과 A03의 `goal` 및 정산 시 저축 계획 변경은 대표 목표만 대상으로 한다. 기한이 없는 목표는 `daysLeft`와 `requiredMonthlySaving`이 null이다. 기한이 있으면 오늘부터 목표 월까지 양 끝 월을 포함해 남은 금액을 월수로 나누고 올림한다. 이미 기한이 지났다면 한 달로 계산한다.
+
+```json
+{"name":"노트북","category":"ELECTRONICS","targetDate":null,"targetAmount":1000000,
+ "savedAmount":0,"monthlySaving":20000,"fromSpare":15000,
+ "cuts":[{"category":"FOOD","amount":10000},{"category":"CAFE","amount":5000}]}
+```
+
+- 생성 시 `savedAmount`는 기존 저축액이다. 수정 시 조회한 현재 잔액을 전달하거나 생략한다. 이번 달 적립분보다 작게 수정할 수 없다. `monthlySaving`은 아직 실행하지 않은 저축 계획액이다.
+- `/deposits`에는 `fromSpare`, `fromPlanned`, `cuts` 중 하나 이상을 보낸다. `fromPlanned`는 현재 저축액을 늘리고 남은 월 저축 계획액을 같은 만큼 줄인다. 여유 금액과 예상 달성률은 유지된다.
+- `/tips`에는 예를 들어 `{"cuts":[{"category":"CAFE","amount":10000,"tipId":"CUT_CAFE"}]}`를 보낸다. 서버는 현재 추천 목록의 코드·항목·금액을 다시 검증한다. 같은 월의 동일 추천은 한 번만 적용한다. 직접 감액도 `REDUCE`의 미사용 금액만 허용한다.
+- 적립 출처는 `INCOME`, `SPARE`, `PLANNED`, `CUT`, `TIP`, `AUTO`, `ADJUSTMENT`다. 목표에 연결한 수입은 수입 원본을 기준으로 집계한다. 삭제 시 적립 이력 또는 자동 저축 설정이 연결돼 있으면 409로 보호한다. 대표 목표가 삭제되면 남은 목표 중 먼저 만든 목표가 대표가 된다.
+- 지난달 기준은 계획의 `last`다. 이번 달 예상액은 현재 지출을 경과 일수로 나눈 뒤 월 일수를 곱한 값의 정수 부분이다. 지난 월은 실지출을 사용하고 미래 월은 예산과 실지출 중 큰 값을 사용한다. 예산이 0이면 사용률은 null이다.
+
+### 14.3 초과분 분할 배분과 자동 저축
+
+B02는 기존 `optionCode` 하나 또는 아래 `allocations`를 받는다. 같은 자금을 중복 지정할 수 없다. 금액 합은 초과액 이상이어야 한다. 초과액보다 크면 15.4절의 `leftover`를 함께 보낸다. `USE_AVAILABLE`을 포함할 때 실제 감액 후에도 부족액이 남으면 거절한다. 선택지의 `totalCutAmount`는 음수인 `budgetDelta`의 절댓값 합계다.
+
+```json
+{"category":"CAFE","allocations":[{"optionCode":"CUT_FOOD","amount":10000},{"optionCode":"CUT_SHOPPING","amount":10000}]}
+```
+
+| 메서드 | 경로 | 동작 |
+|---|---|---|
+| GET | `/auto-saving` | 활성화 여부, 대상 목표, 처리일과 처리액 조회 |
+| PUT | `/auto-saving` | `{"enabled":true,"goalId":1}`로 설정, `{"enabled":false}`로 해제 |
+| POST | `/auto-saving/execute` | 지난달까지의 특정 월을 본문 없이 수동 처리 |
+
+한국 시간 매시 5분에 종료된 월 중 미처리 설정만 조회한다. 자동 실행은 서버 설정 `moneyplan.auto-saving.scheduler=false`로 끌 수 있다. 잔액이 양수일 때만 앱 내부에 적립하고, 0원이나 적자도 처리 완료로 기록한다. 완료 후 같은 월의 최신 버전으로 다시 실행하면 버전·적립액이 유지된다. 처리한 설정은 변경할 수 없다.
+
+### 14.4 캘린더와 카테고리 대응
+
+| 앱 | 일반 지출·예산 | 일정 분류 |
+|---|---|---|
+| food | FOOD | FOOD |
+| social | SOCIAL | SOCIAL |
+| subscription | SUBSCRIPTION | 해당 없음 |
+| transport | TRANSIT | 해당 없음 |
+| shopping | SHOPPING | SHOPPING |
+| essentials | DAILY | 해당 없음 |
+| hobby | HOBBY | HOBBY |
+| 카페 | CAFE | 해당 없음 |
+| 기타 일정 | 해당 없음 | OTHER |
+
+B03 생성·수정, B04, B05는 선택 필드 `category`, `startTime`(한국 시간 HH:mm), `googleEventId`를 받는다. 수정 시 생략하면 기존 값을 유지하고 시간에 null을 보내면 종일 일정으로 바뀐다. A08은 이 값을 반환한다. A04의 정산 행은 기존 `category: null`을 유지하고 `eventCategory`, `startTime`을 별도로 제공한다.
+
+`GET /calendar/google`은 [Google Calendar 일정 목록 API](https://developers.google.com/workspace/calendar/api/v3/reference/events/list)를 사용한다. HTTPS 환경에서 앱이 읽기 동의를 받은 단기 OAuth 액세스 토큰을 Authorization Bearer 헤더로 전달한다. 기본 캘린더에서 해당 월에 시작하는 후보를 조회한다. `nextPageToken`이 있으면 다음 요청의 `pageToken`으로 전달한다. `alreadyImported`가 false인 후보를 선택한 다음 예상 금액을 선택적으로 입력해 B03과 B04로 저장한다. 동일 월·외부 ID의 중복 저장은 409다. 인증 오류는 401, 권한 오류는 403, 외부 조회 실패는 502다.
+
+### 14.5 확장 테이블과 이전 절차
+
+| 테이블 | 키 및 핵심 열 | 저장 규칙 |
+|---|---|---|
+| goal_accounts | PK (month, goal_id), origin_month, main_slot, category, name, target_date, target_amount, opening_saved, monthly_saving | 월별 main_slot 1은 한 행만 허용한다. 다른 행은 null이다. |
+| additional_incomes | PK income_id, month, received_on, name, category, amount, goal_id | 목표는 선택 항목이며 같은 월만 연결한다. |
+| goal_deposits | PK deposit_id, month, goal_id, source, category, amount, deposited_on, tip_id | (month, tip_id)는 중복될 수 없다. |
+| fixed_expenses | PK fixed_id, month, name, category, amount, cycle, pay_day, pay_month, included_in_budget | 환산액은 조회 시 계산한다. |
+| automatic_savings | PK month, goal_id, processed_on, amount | 한 달에 대상 하나만 설정한다. |
+| event_details | PK (month, event_id), category, start_time, google_event_id | 일정 삭제 시 함께 삭제한다. |
+
+전체 열 타입과 제약은 [실행 스키마](../src/main/resources/schema.sql)를 따른다. 기존 여섯 테이블이 있는 DB에도 같은 스키마를 적용한다. 첫 월 변경 전에는 기존 단일 목표를 그대로 읽는다. 첫 변경 시 월 버전을 잠근 트랜잭션에서 기존 목표를 대표 목표로 옮긴다. 저장에 실패하면 기존 행과 버전이 유지된다. 이전 후 구버전 서버는 새 목표를 읽을 수 없으므로 두 서버 버전의 동시 쓰기를 피한다.
+
+<a id="extended"></a>
+## 15. 예산·일정·목표 연동 규칙 (#58)
+
+### 15.1 카페비와 약속비
+
+`FOOD`, `TRANSIT`, `SUBSCRIPTION`, `SHOPPING`, `DAILY`, `HOBBY`는 공통이다. `CAFE`와 `SOCIAL`은 하나 이상을 선택한다. A03의 `last`, `priority`, `budget`에는 동일한 항목을 넣는다. B01도 `last`와 `priority`의 항목이 같아야 한다.
+
+- A02는 기존 카페비 예시를 유지한다. 앱에서 약속비를 쓰려면 세 객체에 `SOCIAL`을 넣는다.
+- 생략한 선택 항목의 기존 예산은 지출·절감 기록·연결된 일정이 없으면 계획 교체 시 제거한다. 연결된 항목을 빼면 `422 INVALID_FIELD`와 `budget.CAFE` 또는 `budget.SOCIAL`을 반환한다.
+- 기존 계획에 없는 선택 항목에 처음 일반 지출을 기록하면 지난달 지출 0원, 예산 0원, 우선순위 `KEEP`으로 추가한다. 지출은 저장하고 초과 경고를 반환한다.
+
+### 15.2 예상액이 없는 일정
+
+| 요청 | B03, B04, B05 동작 |
+|---|---|
+| 등록 시 `expectedAmount` 생략 또는 null | 예상 미입력. `NONE`으로 등록하며 예산을 예약하지 않는다. |
+| 수정 시 생략 | 기존 예상액을 유지한다. |
+| 수정 시 null | 미정산 일정의 예상액을 지운다. |
+| 0원 | 예상액을 0원으로 확정한다. 실제액과 비교할 수 있다. |
+
+예상액을 비워도 B07과 B08에서 정산할 수 있다. 이때 B07의 `status`는 `UNESTIMATED`이며 `expectedAmount`와 `difference`는 null이다. 정산 후 A08의 상태는 `SETTLED`다. 정산된 예상액은 null인 경우에도 변경할 수 없다.
+
+### 15.3 일정의 예산 점검과 정산
+
+B03에 아래와 같이 요청한다. 해당 월 약속비 잔액은 60,000원, 월 여유 금액은 100,000원으로 가정한다.
+
+```json
+{"action":"CREATE","title":"동아리 모임","date":"2026-12-24","category":"SOCIAL","expectedAmount":85000}
+```
+
+응답 중 금액을 판단하는 필드만 발췌했다.
+
+```json
+{
+  "status":"OVER_BUDGET",
+  "availableBeforeAdjustment":75000,
+  "shortfall":25000,
+  "categoryImpact":{
+    "category":"SOCIAL","remainingBefore":60000,"remainingAfter":-25000,
+    "categoryShortfall":25000,"monthlyShortfall":0
+  }
+}
+```
+
+- 수정할 때는 원래 일정을 뺀 뒤 항목 잔액을 계산한다. `categoryShortfall`은 이번 일정으로 늘어난 부족액만 계산한다. 월 부족액과 겹치면 큰 쪽만 사용한다.
+- `USE_AVAILABLE`을 선택하면 약속비를 25,000원 늘리고 월 여유 금액은 75,000원이 된다. 식비에서 줄일 수 있다면 `CUT_FOOD`로 25,000원을 옮겨 월 여유 금액을 100,000원으로 유지할 수 있다.
+- 일정 분류에 맞는 예산이 없거나 `OTHER`인 경우 월 여유 금액만 확인한다. 이때와 삭제 미리보기에는 `categoryImpact`를 생략한다.
+- 미정산 금액은 홈의 `reserved`에 포함한다. 정산하면 예약을 해제하고 실제액만 `spent`에 반영한다. B07에서 추가 저축이나 다른 항목 증액을 선택하면 필요에 따라 기존 항목의 예약에서 풀린 금액도 함께 옮긴다. B08 재정산은 직전 실제액을 교체한다.
+
+### 15.4 예산 조정 후 남은 절감액
+
+카페비 초과액 18,000원을 식비와 쇼핑에서 총 32,000원 줄여 해결하고 나머지 14,000원을 목표에 적립하는 B02 요청이다.
+
+```json
+{
+  "category":"CAFE",
+  "allocations":[{"optionCode":"CUT_FOOD","amount":24000},{"optionCode":"CUT_SHOPPING","amount":8000}],
+  "leftover":{"type":"GOAL","goalId":1}
+}
+```
+
+서버가 `recoveredAmount` 18,000원, `leftoverAmount` 14,000원을 계산해 버전과 사용처를 함께 반환한다. 목표 적립 이력의 출처는 `ADJUSTMENT`다.
+
+| 잔액 사용처 | leftover |
+|---|---|
+| 목표 적립 | `{"type":"GOAL","goalId":1}` |
+| 예산 증액 | `{"type":"CATEGORY","category":"HOBBY"}` |
+| 여유 금액 유지 | `{"type":"AVAILABLE"}` |
+
+총액이 초과액과 같으면 `leftover`를 생략한다. 남는 금액을 만들 때 `USE_AVAILABLE`을 섞거나 줄인 항목에 다시 배분할 수 없다. 잔액 사용처가 잘못되면 감액·증액·적립과 버전 변경을 모두 취소한다.
+
+### 15.5 여러 달에 걸친 저축 목표
+
+- A03 최초 저장 시 가장 가까운 이전 계획의 모든 목표와 실제 잔액을 이어받는다. 이전 달의 미실행 저축 계획액은 이월하지 않는다. 대표 목표의 이름과 목표일이 같으면 요청의 이번 달 계획액과 목표 금액을 적용하고 기존 실제 잔액을 유지한다. 다른 목표를 보내면 새 대표 목표로 생성한다.
+- `goal: null`로 새 계획을 저장하면 이월한 대표 목표를 유지한다. 같은 월 계획을 다시 저장할 때도 이월 목표는 유지한다. 삭제는 해당 월의 목표 삭제 API를 사용한다.
+- 목표 조회에서 `originMonth`는 최초 월, `savedAmount`는 누적 잔액, `deposited`는 조회한 달의 실제 적립액이다. 여유 금액에는 이번 달 적립액만 반영한다. `GET /goals/{goalId}/history`는 최초 월부터 조회 월까지 연결된 적립 기록을 최신순으로 반환한다.
+- 예를 들어 11월에 10만 원, 12월에 15만 원, 다음 해 1월에 20만 원을 적립하면 1월 누적액은 45만 원이다. 목표액 50만 원의 달성률은 90%다. 12월 이력에는 1월 적립이 보이지 않는다.
+- 과거 월의 수입 정정이나 월말 자동 저축으로 잔액이 바뀌면 연결된 후속 월의 시작 잔액과 버전도 한 번씩 변경한다. 이월 잔액은 출처가 되는 달에서 정정한다. 이미 별개로 저장된 월의 목표를 이름만 보고 자동으로 합치지 않는다.
+- 13절 SQL은 기존 DB의 카테고리 제약, 예상액 null 허용 및 목표의 `origin_month` 열과 인덱스를 필요한 경우에만 변경한다. 기존 독립 목표의 `origin_month`가 null이면 해당 행의 월을 사용한다.

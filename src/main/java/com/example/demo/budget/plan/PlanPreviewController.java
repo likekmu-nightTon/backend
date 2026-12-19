@@ -26,7 +26,7 @@ public class PlanPreviewController {
 	}
 
 	@Operation(operationId = "previewPlan", tags = "월 예산", summary = "B01 · 월 계획 미리보기",
-			description = "지난달 지출과 우선순위로 7개 항목의 예산 초안을 계산합니다. 저장된 계획과 버전 헤더가 필요 없으며 결과를 저장하지 않습니다.")
+			description = "지난달 지출과 우선순위로 7~8개 항목의 예산 초안을 계산합니다. 저장된 계획과 버전 헤더가 필요 없으며 결과를 저장하지 않습니다.")
 	@io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = @Content(
 			schema = @Schema(ref = "#/components/schemas/PlanPreviewRequest"),
 			examples = @ExampleObject(value = BudgetExamples.PLAN)))

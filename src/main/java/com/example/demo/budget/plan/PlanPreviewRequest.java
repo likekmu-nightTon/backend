@@ -20,7 +20,7 @@ public record PlanPreviewRequest(Map<Category, Long> last, Map<Category, Priorit
 		var priorities = requireObject(body, "priority");
 		var last = new EnumMap<Category, Long>(Category.class);
 		var priority = new EnumMap<Category, Priority>(Category.class);
-		for (Category category : Category.values()) {
+		for (Category category : Category.planKeys(amounts.has("CAFE"), amounts.has("SOCIAL"))) {
 			String key = category.name();
 			var amount = amounts.path(key);
 			if (amount.isMissingNode() || amount.isNull()) {
@@ -34,7 +34,7 @@ public record PlanPreviewRequest(Map<Category, Long> last, Map<Category, Priorit
 		}
 		if (amounts.size() != last.size() || priorities.size() != priority.size()) {
 			String field = amounts.size() != last.size() ? "last" : "priority";
-			throw new PlanPreviewException("INVALID_FIELD", "정해진 7개 소비 항목만 입력해 주세요.", field);
+			throw new PlanPreviewException("INVALID_FIELD", "동일한 소비 항목만 입력해 주세요.", field);
 		}
 		return new PlanPreviewRequest(last, priority);
 	}

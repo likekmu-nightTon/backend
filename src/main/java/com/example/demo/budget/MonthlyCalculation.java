@@ -28,7 +28,16 @@ public record MonthlyCalculation(Summary summary, List<CategoryBalance> categori
 			BigDecimal projectedRate
 	) {}
 
-	public record CategoryBalance(Category category, long spent, long remaining) {}
+	public record CategoryBalance(Category category, long spent, long remaining,
+			@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_DEFAULT)
+			long reserved) {
+		public CategoryBalance(Category category, long spent, long remaining) {
+			this(category, spent, remaining, 0);
+		}
+		public long budget() {
+			return spent + remaining + reserved;
+		}
+	}
 
 	public record Warning(Category category, long budget, long spent, long excess,
 			long available, List<Option> options) {
@@ -43,6 +52,12 @@ public record MonthlyCalculation(Summary summary, List<CategoryBalance> categori
 			BigDecimal projectedRateAfter) {
 		public Option {
 			budgetDelta = Map.copyOf(budgetDelta);
+		}
+
+		@com.fasterxml.jackson.annotation.JsonProperty
+		@Schema(description = "여러 항목의 예산 감액 합계. 이동받는 항목의 증액은 제외합니다.")
+		public long totalCutAmount() {
+			return -budgetDelta.values().stream().filter(v -> v < 0).mapToLong(Long::longValue).sum();
 		}
 	}
 }

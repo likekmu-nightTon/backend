@@ -1,6 +1,8 @@
 package com.example.demo.budget.settlement;
 
+import com.example.demo.budget.Category;
 import com.example.demo.budget.MonthSnapshot;
+import com.example.demo.budget.MonthlyCalculation.Option;
 import com.example.demo.budget.MonthSnapshot.Event;
 import com.example.demo.budget.MonthlyCalculator;
 import com.example.demo.budget.web.AdjustmentException;
@@ -9,6 +11,9 @@ import com.example.demo.common.error.ErrorCode;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
 
 import static com.example.demo.budget.settlement.SettlementPreviewResponse.Status.*;
 import static com.example.demo.budget.web.AdjustmentException.Code.INVALID_AMOUNT;
@@ -31,25 +36,36 @@ class SettlementSimulator {
 				.orElseThrow(() -> new AdjustmentException(NOT_FOUND, "해당 월에 일정이 없습니다.", "eventId"));
 
 		// 상태는 최초 예상액과 비교하고, 이번에 풀리는 돈은 직전 반영액으로 계산한다.
-		long difference = event.expectedAmount() - actualAmount;
-		var status = difference > 0 ? UNDER : difference == 0 ? EXACT : OVER;
-		long previous = event.actualAmount() == null ? event.expectedAmount() : event.actualAmount();
-		long released = previous - actualAmount;
+		Long difference = event.expectedAmount() == null ? null : event.expectedAmount() - actualAmount;
+		var status = difference == null ? UNESTIMATED : difference > 0 ? UNDER : difference == 0 ? EXACT : OVER;
+		long released = event.cost() - actualAmount;
 
 		var events = new ArrayList<>(snapshot.events());
-		events.set(events.indexOf(event), new Event(eventId, event.title(), event.date(), event.expectedAmount(), actualAmount));
+		events.set(events.indexOf(event), new Event(eventId, event.title(), event.date(), event.expectedAmount(), actualAmount,
+				event.category(), event.startTime(), event.googleEventId()));
 		var changed = new MonthSnapshot(snapshot.version(), snapshot.plan(), snapshot.expenses(), events, snapshot.eventCuts());
 		try {
 			var result = calculator.calculate(changed);
 			long available = result.summary().available();
-			// 기존 합계가 잘못된 경우에도 정정 후의 잔액에서 직전 잔액을 역산할 수 있다.
-			Long before = previousAvailable(available, released);
-			long shortfall = Math.negateExact(Math.min(available, 0));
-			long distributable = Math.max(0, Math.min(difference, Math.min(released, available)));
-			// 정산액을 낮춰도 예상액을 넘으면 남은 부족액에 대한 절감안을 제시한다. 같은 금액은 재배분하지 않는다.
+			var category = Category.forEvent(event.category());
+			var bucket = result.categories().stream().filter(c -> c.category() == category).findFirst().orElse(null);
+			// 카테고리 안에서 남은 돈과 월 전체에서 실제로 풀린 금액을 분리한다.
+			long releasedCash = released;
+			if (bucket != null) {
+				releasedCash = Math.max(0, released - bucket.remaining()) - Math.max(0, -bucket.remaining());
+			}
+			Long before = previousAvailable(available, releasedCash);
+			long gap = bucket == null ? 0 : Math.min(Math.max(0, -bucket.remaining()), Math.max(0, -released));
+			long shortfall = Math.max(gap, Math.max(0, -available));
+			long fromBudget = Math.max(0, released - releasedCash);
+			long distributable = difference == null ? 0 : Math.max(0,
+					Math.min(difference, Math.min(released, available + fromBudget)));
 			boolean canSuggestCuts = released < 0 || (released > 0 && status == OVER);
 			var options = SettlementOptionGenerator.options(snapshot, eventId, result, distributable,
 					canSuggestCuts ? shortfall : 0);
+			if (bucket != null) {
+				options = categoryOptions(options, category, gap, available, Math.min(distributable, fromBudget));
+			}
 			return new SettlementPreviewResponse(snapshot.version(), eventId, status, event.expectedAmount(),
 					actualAmount, difference, before, available, shortfall, options);
 		} catch (ApiException e) {
@@ -61,6 +77,36 @@ class SettlementSimulator {
 		} catch (ArithmeticException overflow) {
 			throw new AdjustmentException(INVALID_AMOUNT, "월별 계산이 가능한 금액을 초과했습니다.", "actualAmount");
 		}
+	}
+
+	private static List<Option> categoryOptions(List<Option> options, Category category,
+			long gap, long available, long fromBudget) {
+		var adjusted = new ArrayList<Option>();
+		for (var option : options) {
+			if (option.code().equals("NONE")) {
+				if (gap > 0 && available >= 0) {
+					adjusted.add(new Option("USE_AVAILABLE", "여유 금액으로 초과분 충당",
+							Map.of(category, gap), 0, 0, available, option.projectedRateAfter()));
+				}
+				adjusted.add(option);
+				continue;
+			}
+			var delta = new EnumMap<Category, Long>(Category.class);
+			delta.putAll(option.budgetDelta());
+			long after = option.availableAfter();
+			if (gap > 0) {
+				delta.put(category, gap);
+				after = available + option.totalCutAmount();
+			} else if (fromBudget > 0) {
+				if (delta.containsKey(category)) continue;
+				long moved = Math.min(fromBudget, option.savingDelta() + delta.values().stream().mapToLong(Long::longValue).sum());
+				delta.put(category, -moved);
+				after += moved;
+			}
+			adjusted.add(new Option(option.code(), option.label(), delta, option.savingDelta(),
+					option.expectedDelta(), after, option.projectedRateAfter()));
+		}
+		return List.copyOf(adjusted);
 	}
 
 	private static Long previousAvailable(long available, long released) {

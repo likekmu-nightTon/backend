@@ -45,12 +45,15 @@ public class EventService {
 		var selected = selectOption(simulation, request.optionCode());
 
 		// LOWER_EXPECTED도 원래 입력한 금액에 서버의 조정값을 한 번만 적용한다.
-		long expected = Math.addExact(request.expectedAmount(), selected.map(Option::expectedDelta).orElse(0L));
+		Long expected = simulation.estimate() == null ? null : Math.addExact(simulation.estimate(), selected.map(Option::expectedDelta).orElse(0L));
 		var changes = new ArrayList<MonthChange>();
 		if (eventId == null) {
 			changes.add(new AddEvent(request.title(), request.date(), expected));
 		} else {
 			changes.add(new UpdateEvent(eventId, request.title(), request.date(), expected));
+		}
+		if (request.metadata() != null && request.metadata().size() > 0) {
+			changes.add(new SaveEventMetadata(eventId, request.metadata()));
 		}
 		selected.ifPresent(option -> addOptionChanges(changes, eventId, option));
 		var saved = store.saveMonth(month, expectedVersion, changes);
@@ -59,7 +62,7 @@ public class EventService {
 
 	private static Optional<Option> selectOption(EventSimulator.Simulation simulation, String code) {
 		var preview = simulation.preview();
-		if (simulation.settled() || preview.shortfall() == 0) {
+		if (simulation.settled() || simulation.estimate() == null || preview.shortfall() == 0) {
 			if ("NONE".equals(code)) {
 				return Optional.empty();
 			}
@@ -78,7 +81,7 @@ public class EventService {
 		option.budgetDelta().forEach((category, delta) -> {
 			changes.add(new ChangeBudget(category, delta));
 			// 새 일정은 앞선 AddEvent에서 발급한 ID를 MonthStore가 연결한다.
-			changes.add(new AddEventCut(eventId, category, Math.negateExact(delta)));
+			if (delta < 0) changes.add(new AddEventCut(eventId, category, Math.negateExact(delta)));
 		});
 		if (option.savingDelta() != 0) {
 			changes.add(new ChangeMonthlySaving(option.savingDelta()));

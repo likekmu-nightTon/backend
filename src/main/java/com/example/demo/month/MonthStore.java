@@ -7,6 +7,12 @@ import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.EnumMap;
 import java.util.List;
+import java.util.function.LongSupplier;
+
+import com.example.demo.finance.Finance.Account;
+import com.example.demo.finance.FinanceRepository;
+import com.example.demo.finance.GoalRepository;
+import com.example.demo.budget.MonthlyCalculator;
 
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
@@ -21,7 +27,6 @@ import com.example.demo.budget.MonthSnapshot;
 import com.example.demo.budget.MonthSnapshot.Event;
 import com.example.demo.budget.MonthSnapshot.EventCut;
 import com.example.demo.budget.MonthSnapshot.Expense;
-import com.example.demo.budget.MonthSnapshot.Goal;
 import com.example.demo.budget.MonthSnapshot.Income;
 import com.example.demo.budget.MonthSnapshot.Plan;
 import com.example.demo.budget.MonthSnapshot.Priority;
@@ -52,7 +57,15 @@ public class MonthStore {
     private final TransactionTemplate readTx;
     private final TransactionTemplate writeTx;
 
-    public MonthStore(JdbcTemplate jdbc, PlatformTransactionManager txManager) {
+    private final GoalRepository goals;
+    private final FinanceRepository finance;
+    private final MonthlyCalculator calculator;
+
+    public MonthStore(JdbcTemplate jdbc, PlatformTransactionManager txManager,
+                      GoalRepository goals, FinanceRepository finance, MonthlyCalculator calculator) {
+        this.goals = goals;
+        this.finance = finance;
+        this.calculator = calculator;
         this.jdbc = jdbc;
         this.readTx = new TransactionTemplate(txManager);
         this.readTx.setReadOnly(true);
@@ -95,11 +108,7 @@ public class MonthStore {
                 },
                 month);
 
-        List<Goal> goals = jdbc.query(
-                "SELECT name, target_date, target_amount, saved_amount, monthly_saving FROM savings_goals WHERE `month` = ?",
-                (rs, i) -> new Goal(rs.getString("name"), rs.getObject("target_date", LocalDate.class),
-                        rs.getLong("target_amount"), rs.getLong("saved_amount"), rs.getLong("monthly_saving")),
-                month);
+        var accounts = goals.accounts(month);
 
         List<Expense> expenses = jdbc.query(
                 "SELECT expense_id, spent_on, category, amount, memo FROM expenses WHERE `month` = ? "
@@ -109,11 +118,16 @@ public class MonthStore {
                 month);
 
         List<Event> events = jdbc.query(
-                "SELECT event_id, title, event_date, expected_amount, actual_amount FROM events WHERE `month` = ? "
-                        + "ORDER BY event_date, event_id",
+                """
+                SELECT e.event_id, e.title, e.event_date, e.expected_amount, e.actual_amount,
+                       d.category, d.start_time, d.google_event_id
+                FROM events e LEFT JOIN event_details d USING (`month`, event_id)
+                WHERE e.`month` = ? ORDER BY event_date, e.event_id
+                """,
                 (rs, i) -> new Event(rs.getLong("event_id"), rs.getString("title"),
-                        rs.getObject("event_date", LocalDate.class), rs.getLong("expected_amount"),
-                        nullableLong(rs, "actual_amount")),
+                        rs.getObject("event_date", LocalDate.class), nullableLong(rs, "expected_amount"),
+                        nullableLong(rs, "actual_amount"), rs.getString("category"), rs.getString("start_time"),
+                        rs.getString("google_event_id")),
                 month);
 
         List<EventCut> eventCuts = jdbc.query(
@@ -123,7 +137,8 @@ public class MonthStore {
                         rs.getLong("cut_amount"), rs.getLong("restored_amount")),
                 month);
 
-        Plan plan = new Plan(income, last, priority, budget, goals.isEmpty() ? null : goals.get(0));
+        Plan plan = new Plan(income, last, priority, budget, accounts.isEmpty() ? null : accounts.getFirst().goal(),
+                finance.totals(month, accounts));
         return new MonthSnapshot(row[0], plan, expenses, events, eventCuts);
     }
 
@@ -142,20 +157,27 @@ public class MonthStore {
      *   없는 ID는 404 NOT_FOUND, DB 제약 위반 등은 500 SAVE_FAILED.
      */
     public SaveResult saveMonth(String month, long expectedVersion, List<MonthChange> changes) {
+        return saveMonth(month, expectedVersion, changes, null);
+    }
+
+    /** 확장 원장도 기존 버전 잠금과 동일한 트랜잭션 안에서 갱신한다. */
+    public SaveResult saveMonth(String month, long expectedVersion, List<MonthChange> changes, LongSupplier write) {
         Months.parse(month);
         if (expectedVersion < 0) {
             throw new ApiException(ErrorCode.INVALID_REQUEST, "X-Plan-Version은 0 이상이어야 합니다.", "X-Plan-Version");
         }
-        if (changes == null || changes.isEmpty()) {
+        if (changes == null || (changes.isEmpty() && write == null)) {
             throw new IllegalArgumentException("저장할 변경이 없습니다.");
         }
         try {
             return writeTx.execute(status -> {
                 long newVersion = bumpVersion(month, expectedVersion, changes);
+                if (expectedVersion != 0) goals.migrate(month);
+                var oldGoals = expectedVersion == 0 ? List.<Account>of() : goals.accounts(month);
                 Long targetId = null;
                 Long createdEventId = null;
                 for (MonthChange change : changes) {
-                    Long id = apply(month, change, createdEventId);
+                    Long id = apply(month, newVersion, change, createdEventId);
                     if (change instanceof AddEvent) {
                         createdEventId = id;
                     }
@@ -163,6 +185,10 @@ public class MonthStore {
                         targetId = id;
                     }
                 }
+                if (write != null) targetId = write.getAsLong();
+                // 새 수입, 고정비, 모든 목표와 기존 월 계획을 합친 결과가 범위를 벗어나면 전체 롤백.
+                goals.propagate(month, oldGoals);
+                calculator.calculate(readSnapshot(month));
                 return new SaveResult(newVersion, targetId);
             });
         } catch (ApiException e) {
@@ -201,16 +227,20 @@ public class MonthStore {
     }
 
     /** 변경 하나를 반영하고, 대상 지출·일정 ID가 있으면 돌려준다. */
-    private Long apply(String month, MonthChange change, Long createdEventId) {
+    private Long apply(String month, long version, MonthChange change, Long createdEventId) {
         return switch (change) {
             case SavePlan c -> {
-                savePlan(month, c.plan());
+                savePlan(month, version, c.plan());
                 yield null;
             }
-            case AddExpense c -> insert(
-                    "INSERT INTO expenses (`month`, category, spent_on, amount, memo) VALUES (?, ?, ?, ?, ?)",
-                    month, c.category().name(), c.date(), c.amount(), memo(c.memo()));
+            case AddExpense c -> {
+                ensureExpenseBudget(month, c.category());
+                yield insert(
+                            "INSERT INTO expenses (`month`, category, spent_on, amount, memo) VALUES (?, ?, ?, ?, ?)",
+                            month, c.category().name(), c.date(), c.amount(), memo(c.memo()));
+            }
             case UpdateExpense c -> {
+                ensureExpenseBudget(month, c.category());
                 requireFound(jdbc.update(
                         "UPDATE expenses SET category = ?, spent_on = ?, amount = ?, memo = ? "
                                 + "WHERE expense_id = ? AND `month` = ?",
@@ -232,6 +262,25 @@ public class MonthStore {
                         c.title(), c.date(), c.expectedAmount(), c.eventId(), month));
                 yield c.eventId();
             }
+            case MonthChange.SaveEventMetadata c -> {
+                Long id = c.eventId() == null ? createdEventId : c.eventId();
+                var meta = c.metadata();
+                // 외부 ID의 유일 키 충돌을 다른 일정의 UPDATE로 처리하지 않는다.
+                jdbc.update("INSERT INTO event_details (`month`, event_id) VALUES (?, ?) "
+                        + "ON DUPLICATE KEY UPDATE event_id = event_details.event_id", month, id);
+                try {
+                    jdbc.update("""
+                            UPDATE event_details SET category = COALESCE(?, category),
+                                start_time = IF(?, NULL, COALESCE(?, start_time)),
+                                google_event_id = COALESCE(?, google_event_id)
+                            WHERE `month` = ? AND event_id = ?
+                            """, meta.category() == null ? null : meta.category().name(),
+                            meta.clearTime(), meta.startTime(), meta.googleEventId(), month, id);
+                } catch (DuplicateKeyException e) {
+                    throw new ApiException(ErrorCode.INVALID_OPTION, "이미 등록한 외부 일정입니다.", "googleEventId");
+                }
+                yield id;
+            }
             case DeleteEvent c -> {
                 requireFound(jdbc.update("DELETE FROM events WHERE event_id = ? AND `month` = ?", c.eventId(), month));
                 yield c.eventId();
@@ -250,13 +299,12 @@ public class MonthStore {
                 }
                 yield null;
             }
+            case MonthChange.DepositSurplus c -> {
+                goals.depositSurplus(month, c.goalId(), c.amount());
+                yield null;
+            }
             case ChangeMonthlySaving c -> {
-                int updated = jdbc.update(
-                        "UPDATE savings_goals SET monthly_saving = monthly_saving + ? WHERE `month` = ?",
-                        c.delta(), month);
-                if (updated == 0) {
-                    throw new ApiException(ErrorCode.INVALID_OPTION, "저축 목표가 없어 저축 계획을 바꿀 수 없습니다.", null);
-                }
+                goals.changeMonthlySaving(month, c.delta());
                 yield null;
             }
             case AddEventCut c -> {
@@ -282,13 +330,42 @@ public class MonthStore {
         };
     }
 
-    /** A03 계획 저장. category_budgets는 지우지 않고 갱신한다 (지출이 외래 키로 연결돼 있어서). */
-    private void savePlan(String month, Plan plan) {
+    /** 예전 계획에 없는 신규 분류는 첫 지출부터 0원 예산으로 관리한다. */
+    private void ensureExpenseBudget(String month, Category category) {
+        if (category == Category.SOCIAL || category == Category.CAFE) {
+            jdbc.update("""
+                    INSERT INTO category_budgets (`month`, category, last_amount, priority, budget_amount)
+                    VALUES (?, ?, 0, 'KEEP', 0) ON DUPLICATE KEY UPDATE category = category_budgets.category
+                    """, month, category.name());
+        }
+    }
+
+    /** 월 계획에서 빠진 선택 항목은 연결된 지출·일정·절감 내역이 없을 때만 제거한다. */
+    private void removeOmittedCategories(String month, Plan plan) {
+        for (var category : List.of(Category.CAFE, Category.SOCIAL)) {
+            if (plan.budget().containsKey(category)) continue;
+            String name = category.name();
+            if (jdbc.queryForObject("""
+                    SELECT EXISTS(SELECT 1 FROM category_budgets WHERE `month` = ? AND category = ?)
+                       AND (EXISTS(SELECT 1 FROM expenses WHERE `month` = ? AND category = ?)
+                         OR EXISTS(SELECT 1 FROM event_cuts WHERE `month` = ? AND category = ?)
+                         OR EXISTS(SELECT 1 FROM event_details WHERE `month` = ? AND category = ?))
+                    """, Boolean.class, month, name, month, name, month, name, month, name)) {
+                throw new ApiException(ErrorCode.INVALID_FIELD,
+                        "지출이나 일정에 사용한 항목은 계획에 포함해 주세요.", "budget." + name);
+            }
+            jdbc.update("DELETE FROM category_budgets WHERE `month` = ? AND category = ?", month, name);
+        }
+    }
+
+    /** A03 계획 저장. 사용 중인 항목은 연결을 유지한 채 갱신한다. */
+    private void savePlan(String month, long version, Plan plan) {
         Income income = plan.income();
         jdbc.update("UPDATE monthly_plans SET allowance = ?, part_time = ?, other_income = ? WHERE `month` = ?",
                 income.allowance(), income.partTime(), income.other(), month);
 
-        for (Category category : Category.values()) {
+        if (version > 1) removeOmittedCategories(month, plan);
+        for (Category category : plan.budget().keySet()) {
             jdbc.update("INSERT INTO category_budgets (`month`, category, last_amount, priority, budget_amount) "
                             + "VALUES (?, ?, ?, ?, ?) AS n ON DUPLICATE KEY UPDATE "
                             + "last_amount = n.last_amount, priority = n.priority, budget_amount = n.budget_amount",
@@ -296,15 +373,11 @@ public class MonthStore {
                     plan.budget().get(category));
         }
 
-        Goal goal = plan.goal();
-        if (goal == null) {
-            jdbc.update("DELETE FROM savings_goals WHERE `month` = ?", month);
+        if (version == 1) {
+            goals.initialize(month, plan.goal());
+            finance.carryFixed(month);
         } else {
-            jdbc.update("INSERT INTO savings_goals (`month`, name, target_date, target_amount, saved_amount, monthly_saving) "
-                            + "VALUES (?, ?, ?, ?, ?, ?) AS n ON DUPLICATE KEY UPDATE name = n.name, "
-                            + "target_date = n.target_date, target_amount = n.target_amount, "
-                            + "saved_amount = n.saved_amount, monthly_saving = n.monthly_saving",
-                    month, goal.name(), goal.targetDate(), goal.targetAmount(), goal.savedAmount(), goal.monthlySaving());
+            goals.savePrimary(month, version, plan.goal());
         }
     }
 

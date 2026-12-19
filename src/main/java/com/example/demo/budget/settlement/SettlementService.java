@@ -39,7 +39,7 @@ public class SettlementService {
 		}
 		selected.budgetDelta().forEach((category, delta) -> {
 			changes.add(new ChangeBudget(category, delta));
-			if (selected.code().startsWith("RESTORE_")) {
+			if (delta > 0 && selected.code().startsWith("RESTORE_")) {
 				changes.add(new RestoreEventCut(eventId, category, delta));
 			}
 		});

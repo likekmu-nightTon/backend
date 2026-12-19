@@ -1,6 +1,5 @@
 package com.example.demo.budget;
 
-import com.example.demo.budget.MonthSnapshot.Expense;
 import com.example.demo.budget.MonthSnapshot.Goal;
 import com.example.demo.budget.MonthSnapshot.Plan;
 import com.example.demo.budget.MonthlyCalculation.CategoryBalance;
@@ -19,7 +18,6 @@ import java.util.EnumMap;
 import java.util.List;
 
 import static java.lang.Math.addExact;
-import static java.lang.Math.subtractExact;
 
 @Component
 public class MonthlyCalculator {
@@ -41,7 +39,7 @@ public class MonthlyCalculator {
 			return new MonthlyCalculation(null, List.of(), List.of());
 		}
 
-		var categories = categoryBalances(plan, snapshot.expenses());
+		var categories = categoryBalances(snapshot);
 		var summary = summarize(snapshot, categories);
 		// 모든 초과 항목에는 월 전체 비용을 반영한 동일한 여유 금액을 표시한다.
 		var warnings = categories.stream()
@@ -51,18 +49,28 @@ public class MonthlyCalculator {
 		return new MonthlyCalculation(summary, categories, warnings);
 	}
 
-	private static List<CategoryBalance> categoryBalances(Plan plan, List<Expense> expenses) {
+	private static List<CategoryBalance> categoryBalances(MonthSnapshot snapshot) {
 		var spending = new EnumMap<Category, Long>(Category.class);
-		for (var expense : expenses) {
+		var reserved = new EnumMap<Category, Long>(Category.class);
+		Plan plan = snapshot.plan();
+		for (var expense : snapshot.expenses()) {
 			long spent = spending.getOrDefault(expense.category(), 0L);
 			spending.put(expense.category(), MoneyLimits.add(spent, expense.amount(), "amount"));
 		}
-
+		for (var event : snapshot.events()) {
+			var category = Category.forEvent(event.category());
+			if (category == null || !plan.budget().containsKey(category)) continue;
+			var totals = event.actualAmount() == null ? reserved : spending;
+			var field = event.actualAmount() == null ? "expectedAmount" : "actualAmount";
+			totals.put(category, MoneyLimits.add(totals.getOrDefault(category, 0L), event.cost(), field));
+		}
 		var categories = new ArrayList<CategoryBalance>();
 		for (Category category : Category.values()) {
-			long budget = plan.budget().get(category);
+			if (!plan.budget().containsKey(category)) continue;
+			long budget = plan.extras().variableBudget(category, plan.budget().get(category));
 			long spent = spending.getOrDefault(category, 0L);
-			categories.add(new CategoryBalance(category, spent, subtractExact(budget, spent)));
+			long pending = reserved.getOrDefault(category, 0L);
+			categories.add(new CategoryBalance(category, spent, budget - spent - pending, pending));
 		}
 		return categories;
 	}
@@ -72,33 +80,38 @@ public class MonthlyCalculator {
 		long budgetTotal = 0;
 		long livingCost = 0;
 		long actualSpent = 0;
+		for (var expense : snapshot.expenses()) {
+			actualSpent = MoneyLimits.add(actualSpent, expense.amount(), "amount");
+		}
 		for (var item : categories) {
-			long budget = plan.budget().get(item.category());
-			budgetTotal = MoneyLimits.add(budgetTotal, budget, "budget");
-			actualSpent = MoneyLimits.add(actualSpent, item.spent(), "amount");
-			// 한 항목의 초과 지출은 다른 항목의 미사용 예산과 상계하지 않는다.
-			livingCost = addExact(livingCost, Math.max(budget, item.spent()));
+			budgetTotal = MoneyLimits.add(budgetTotal, plan.budget().get(item.category()), "budget");
+			livingCost = addExact(livingCost, Math.max(item.budget(), item.spent() + item.reserved()));
 		}
 
 		long eventCost = 0;
 		for (var event : snapshot.events()) {
-			if (event.actualAmount() == null) {
-				eventCost = MoneyLimits.add(eventCost, event.expectedAmount(), "expectedAmount");
-			} else {
-				eventCost = MoneyLimits.add(eventCost, event.actualAmount(), "actualAmount");
+			String field = event.actualAmount() == null ? "expectedAmount" : "actualAmount";
+			eventCost = MoneyLimits.add(eventCost, event.cost(), field);
+			if (event.actualAmount() != null) {
 				actualSpent = MoneyLimits.add(actualSpent, event.actualAmount(), "actualAmount");
 			}
+			// 예산에 예약하거나 정산한 금액은 eventCost에서 한 번만 차감한다.
+			var category = Category.forEvent(event.category());
+			if (category != null && plan.budget().containsKey(category)) livingCost -= event.cost();
 		}
 
 		var income = plan.income();
 		long incomeTotal = MoneyLimits.add(income.allowance(), income.partTime(), "income");
 		incomeTotal = MoneyLimits.add(incomeTotal, income.other(), "income");
+		var extras = plan.extras();
+		incomeTotal = MoneyLimits.add(incomeTotal, extras.additionalIncome(), "income");
 		Goal goal = plan.goal();
 		long monthlySaving = goal == null ? 0 : MoneyLimits.check(goal.monthlySaving(), "goal.monthlySaving");
-		long afterLivingCost = subtractExact(incomeTotal, livingCost);
-		long available = subtractExact(subtractExact(afterLivingCost, eventCost), monthlySaving);
+		long planned = MoneyLimits.add(monthlySaving, extras.otherMonthlySaving(), "monthlySaving");
+		long saving = MoneyLimits.add(planned, extras.deposited(), "savedAmount");
+		long available = incomeTotal - livingCost - extras.fixedCost() - eventCost - saving;
 		return new Summary(incomeTotal, budgetTotal, livingCost, eventCost, actualSpent, available,
-				goal == null ? null : ChronoUnit.DAYS.between(LocalDate.now(clock), goal.targetDate()),
+				goal == null || goal.targetDate() == null ? null : ChronoUnit.DAYS.between(LocalDate.now(clock), goal.targetDate()),
 				goal == null ? null : rate(goal, 0),
 				goal == null ? null : rate(goal, monthlySaving));
 	}

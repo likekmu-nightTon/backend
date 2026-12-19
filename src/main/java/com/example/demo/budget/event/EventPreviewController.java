@@ -26,7 +26,7 @@ public class EventPreviewController {
 	}
 
 	@Operation(operationId = "previewEvent", tags = "일정", summary = "B03 · 일정 등록·수정·삭제 미리보기",
-			description = "작업에 맞는 예시를 선택하세요. 수정과 삭제에는 eventId가 필요합니다. 예상 비용과 조정안을 계산하며 월 계획은 변경하지 않습니다.")
+			description = "작업에 맞는 예시를 선택하세요. 수정과 삭제에는 eventId가 필요합니다. 항목별 잔액과 월 여유 금액을 점검합니다. 예상액이 없으면 UNESTIMATED를 반환합니다. 저장하지 않습니다.")
 	@io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = @Content(
 			schema = @Schema(ref = "#/components/schemas/EventPreviewRequest"),
 			examples = {

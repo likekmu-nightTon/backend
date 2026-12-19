@@ -36,8 +36,8 @@ class AdjustmentExceptionHandler {
 		var code = exception.errorCode();
 		String field = switch (code) {
 			case STALE_VERSION -> MonthRequest.VERSION_HEADER;
-			case NOT_FOUND -> "eventId";
-			case INVALID_OPTION -> "optionCode";
+			case NOT_FOUND -> exception.field() == null ? "eventId" : exception.field();
+			case INVALID_OPTION -> exception.field() == null ? "optionCode" : exception.field();
 			default -> exception.field();
 		};
 		var body = code == ErrorCode.SAVE_FAILED

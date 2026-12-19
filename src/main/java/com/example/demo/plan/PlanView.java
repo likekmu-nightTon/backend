@@ -32,7 +32,7 @@ public record PlanView(
     public record IncomeView(long allowance, long partTime, long other) {}
 
     @JsonPropertyOrder({"name", "targetDate", "targetAmount", "savedAmount", "monthlySaving"})
-    public record GoalView(String name, LocalDate targetDate, long targetAmount, long savedAmount,
+    public record GoalView(String name, @Nullable LocalDate targetDate, long targetAmount, long savedAmount,
             long monthlySaving) {}
 
     public static PlanView of(Plan plan) {
