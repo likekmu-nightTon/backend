@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.FieldSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.json.JsonCompareMode;
@@ -53,6 +54,34 @@ class PlanApiTest extends DbTest {
     void A02는_DB를_바꾸지_않는다() throws Exception {
         mvc.perform(get("/api/v1/months/2026-12/sample")).andExpect(status().isOk());
         assertThat(store.loadMonth("2026-12").version()).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"+10000-01-01", "-0001-01-01", "0000-01-01", "0999-12-31", "2027-02-29", "2027-02-30"})
+    void 잘못된_목표일로는_계획을_생성하거나_덮어쓸_수_없다(String date) throws Exception {
+        String invalid = Fixtures.SAMPLE_PLAN.replace("2027-02-02", date);
+        assertInvalidDateLeavesMonthUnchanged(invalid);
+
+        putPlan(0, Fixtures.SAMPLE_PLAN).andExpect(status().isOk());
+        assertInvalidDateLeavesMonthUnchanged(invalid);
+    }
+
+    private void assertInvalidDateLeavesMonthUnchanged(String body) throws Exception {
+        var before = store.loadMonth("2026-12");
+        putPlan(before.version(), body)
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("INVALID_DATE"))
+                .andExpect(jsonPath("$.field").value("goal.targetDate"));
+        assertThat(store.loadMonth("2026-12")).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1000-01-01", "9999-12-31", "2028-02-29", "2027-01-01"})
+    void 다른_달의_목표일도_지원_범위_안이면_그대로_저장한다(String date) throws Exception {
+        putPlan(0, Fixtures.SAMPLE_PLAN.replace("2027-02-02", date))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1));
+        assertThat(store.loadMonth("2026-12").plan().goal().targetDate()).isEqualTo(date);
     }
 
     @ParameterizedTest

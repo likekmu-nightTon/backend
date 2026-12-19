@@ -12,6 +12,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
@@ -118,9 +120,19 @@ class PlanValidationTest {
         expectError(SAMPLE.replace("\"일본 여행\"", "\"" + "가".repeat(101) + "\""), 422, "INVALID_FIELD", "goal.name");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "-0001-01-01", "0000-01-01", "0999-12-31", "+10000-01-01", "10000-01-01",
+            "+02027-02-02", "2027-2-1", "2027-02-02T00:00:00", "2027-02-29", "2027-02-30", "2027-13-01"
+    })
+    void 목표일의_형식이나_범위가_잘못되면_저장_전에_422_INVALID_DATE(String date) throws Exception {
+        expectError(SAMPLE.replace("2027-02-02", date), 422, "INVALID_DATE", "goal.targetDate");
+    }
+
     @Test
-    void 없는_목표일이면_422_INVALID_DATE() throws Exception {
-        expectError(SAMPLE.replace("2027-02-02", "2027-02-30"), 422, "INVALID_DATE", "goal.targetDate");
+    void 목표가_있는데_목표일이_없으면_422_INVALID_FIELD() throws Exception {
+        expectError(SAMPLE.replace("\"targetDate\": \"2027-02-02\", ", ""), 422, "INVALID_FIELD", "goal.targetDate");
+        expectError(SAMPLE.replace("\"2027-02-02\"", "null"), 422, "INVALID_FIELD", "goal.targetDate");
     }
 
     @Test
