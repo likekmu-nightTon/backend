@@ -42,7 +42,7 @@ public class RecordController {
         var accounts = goals.accounts(month);
         return new Dashboard(snapshot.version(), snapshot.plan() == null ? null : snapshot.plan().extras(),
                 accounts.stream().map(a -> a.view(a == accounts.getFirst())).toList(), finance.incomes(month),
-                finance.fixedExpenses(month), auto.setting(month), savings.tips(month, snapshot));
+                finance.fixedExpenses(month, snapshot.plan() != null), auto.setting(month), savings.tips(month, snapshot));
     }
 
     public enum Filter { ALL, INCOME, EXPENSE }

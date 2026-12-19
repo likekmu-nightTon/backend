@@ -98,6 +98,58 @@ class FinanceApiTest extends DbTest {
     }
 
     @Test
+    void carriedFixedExpensesArePreviewedBeforeFirstSave() throws Exception {
+        save(post(BASE + "/fixed-expenses"), 1, """
+                {"name":"통신비","category":"TELECOM","amount":20000,"cycle":"MONTHLY","payDay":25}
+                """);
+        save(post(BASE + "/fixed-expenses"), 2, """
+                {"name":"정기권","category":"TRANSPORT","amount":40000,"cycle":"MONTHLY","payDay":1,"includedInBudget":true}
+                """);
+        // 3월 계획 없이 4월로 건너뛰어도 가장 가까운 이전 계획(2월)에서 가져온다.
+        String next = "/api/v1/months/2024-04";
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(get(next + "/fixed-expenses")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.version").value(0))
+                    .andExpect(jsonPath("$.items.length()").value(2))
+                    .andExpect(jsonPath("$.items[0].fixedId").value(0))
+                    .andExpect(jsonPath("$.items[0].name").value("통신비"))
+                    .andExpect(jsonPath("$.items[0].monthlyAmount").value(20000))
+                    .andExpect(jsonPath("$.items[0].includedInBudget").value(false))
+                    .andExpect(jsonPath("$.items[1].includedInBudget").value(true));
+        }
+        mvc.perform(get(next + "/finance")).andExpect(jsonPath("$.version").value(0))
+                .andExpect(jsonPath("$.fixedExpenses.length()").value(2));
+        // 조회만으로는 고정비 행도, 계획도 만들지 않는다.
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fixed_expenses WHERE `month` = '2024-04'", Integer.class))
+                .isZero();
+        assertThat(store.loadMonth("2024-04").version()).isZero();
+
+        // 저장 후 여유 금액 = 예산 밖 고정비(통신비 2만 원)만 뺀 금액. 예산에 포함한 정기권은 다시 빼지 않는다.
+        store.saveMonth("2024-04", 0, List.of(new MonthChange.SavePlan(SamplePlan.PLAN)));
+        mvc.perform(get(next + "/home")).andExpect(jsonPath("$.summary.available").value(80000));
+        mvc.perform(get(next + "/fixed-expenses")).andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].fixedId").value(org.hamcrest.Matchers.greaterThan(0)))
+                .andExpect(jsonPath("$.items[0].monthlyAmount").value(20000));
+
+        // 같은 달을 다시 저장해도 두 번 이월하지 않고, 이미 계획이 있는 달은 그 달의 값을 쓴다.
+        store.saveMonth("2024-04", 1, List.of(new MonthChange.SavePlan(SamplePlan.PLAN)));
+        mvc.perform(get(next + "/home")).andExpect(jsonPath("$.summary.available").value(80000));
+        String json = mvc.perform(get(next + "/fixed-expenses")).andReturn().getResponse().getContentAsString();
+        long telecom = JsonMapper.builder().build().readTree(json).at("/items/0/fixedId").asLong();
+        save(delete(next + "/fixed-expenses/" + telecom), 2, "");
+        mvc.perform(get(next + "/fixed-expenses")).andExpect(jsonPath("$.items.length()").value(1));
+        mvc.perform(get(next + "/home")).andExpect(jsonPath("$.summary.available").value(100000));
+    }
+
+    @Test
+    void nothingIsCarriedWithoutAnEarlierPlan() throws Exception {
+        mvc.perform(get("/api/v1/months/2024-01/fixed-expenses")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(0))
+                .andExpect(jsonPath("$.items").isEmpty());
+    }
+
+    @Test
     void depositsAndTipsOnlyAffectSelectedGoal() throws Exception {
         save(post(BASE + "/goals"), 1, GOAL);
         save(put(BASE + "/goals/2/primary"), 2, "");

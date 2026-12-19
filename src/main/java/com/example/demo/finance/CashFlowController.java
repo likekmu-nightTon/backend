@@ -73,11 +73,14 @@ public class CashFlowController {
         return store.saveMonth(month, version, List.of(), () -> finance.deleteIncome(month, id));
     }
 
-    @Operation(summary = "반복 고정비와 월 환산액")
+    @Operation(summary = "반복 고정비와 월 환산액",
+            description = "계획이 없는 달(version 0)은 첫 계획 저장 때 가장 가까운 이전 계획에서 이월될 고정비를 "
+                    + "fixedId 0으로 미리 보여 주며 저장하지 않습니다.")
     @Transactional(readOnly = true)
     @GetMapping("/fixed-expenses")
     public Items<Fixed> fixedExpenses(@PathVariable String month) {
-        return new Items<>(store.loadMonth(month).version(), finance.fixedExpenses(month));
+        long version = store.loadMonth(month).version();
+        return new Items<>(version, finance.fixedExpenses(month, version > 0));
     }
 
     @Operation(summary = "고정비 등록")
