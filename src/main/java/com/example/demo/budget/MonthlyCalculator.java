@@ -100,7 +100,7 @@ public class MonthlyCalculator {
 				goal == null ? null : rate(goal, monthlySaving));
 	}
 
-	private static BigDecimal rate(Goal goal, long additionalSaving) {
+	static BigDecimal rate(Goal goal, long additionalSaving) {
 		return BigDecimal.valueOf(goal.savedAmount())
 				.add(BigDecimal.valueOf(additionalSaving))
 				.movePointRight(2)
