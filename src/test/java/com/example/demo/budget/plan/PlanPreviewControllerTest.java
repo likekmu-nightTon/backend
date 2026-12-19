@@ -1,4 +1,4 @@
-package com.example.demo.budget;
+package com.example.demo.budget.plan;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

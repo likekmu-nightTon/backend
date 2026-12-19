@@ -7,10 +7,12 @@ import com.example.demo.budget.MonthSnapshot.Goal;
 import com.example.demo.budget.MonthSnapshot.Income;
 import com.example.demo.budget.MonthSnapshot.Plan;
 import com.example.demo.budget.MonthlyCalculation.CategoryBalance;
+import com.example.demo.budget.MonthlyCalculation.Option;
 import com.example.demo.budget.MonthlyCalculation.Warning;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -99,7 +101,15 @@ class MonthlyCalculatorTest {
 	void onlyExcessSpendingReducesAvailableMoney() {
 		var result = calculator.calculate(month(List.of(cafe(1, 50_000), cafe(2, 20_000)), List.of()));
 		assertThat(result.categories()).contains(new CategoryBalance(CAFE, 70_000, -10_000));
-		assertThat(result.warnings()).containsExactly(new Warning(CAFE, 60_000, 70_000, 10_000, 90_000, List.of()));
+		var rate = new BigDecimal("60.0");
+		assertThat(result.warnings()).containsExactly(new Warning(CAFE, 60_000, 70_000, 10_000, 90_000, List.of(
+				new Option("CUT_FOOD", "배달 1회 줄이기", Map.of(FOOD, -10_000L, CAFE, 10_000L), 0, 0, 100_000, rate),
+				new Option("CUT_SUBSCRIPTION", "구독비 예산 1만 원 줄이기",
+						Map.of(SUBSCRIPTION, -10_000L, CAFE, 10_000L), 0, 0, 100_000, rate),
+				new Option("CUT_SHOPPING", "쇼핑 예산 1만 원 줄이기",
+						Map.of(SHOPPING, -10_000L, CAFE, 10_000L), 0, 0, 100_000, rate),
+				new Option("USE_AVAILABLE", "여유 금액 1만 원 사용",
+						Map.of(CAFE, 10_000L), 0, 0, 90_000, rate))));
 		assertThat(result.summary().livingCost()).isEqualTo(610_000);
 		assertThat(result.summary().actualSpent()).isEqualTo(70_000);
 		assertThat(result.summary().available()).isEqualTo(90_000);
@@ -132,7 +142,12 @@ class MonthlyCalculatorTest {
 		assertThat(after.summary().available()).isEqualTo(102_000);
 		assertThat(after.summary().actualSpent()).isEqualTo(468_000);
 		assertThat(after.categories()).contains(new CategoryBalance(FOOD, 238_000, -18_000));
-		assertThat(after.warnings()).containsExactly(new Warning(FOOD, 220_000, 238_000, 18_000, 102_000, List.of()));
+		var rate = new BigDecimal("65.0");
+		assertThat(after.warnings()).containsExactly(new Warning(FOOD, 220_000, 238_000, 18_000, 102_000, List.of(
+				new Option("CUT_SHOPPING", "쇼핑 예산 18,000원 줄이기",
+						Map.of(SHOPPING, -18_000L, FOOD, 18_000L), 0, 0, 120_000, rate),
+				new Option("USE_AVAILABLE", "여유 금액 18,000원 사용",
+						Map.of(FOOD, 18_000L), 0, 0, 102_000, rate))));
 	}
 
 	@Test
@@ -140,9 +155,48 @@ class MonthlyCalculatorTest {
 		var expenses = List.of(cafe(1, 70_000), new Expense(2, TODAY, FOOD, 330_000, "식비"));
 		var result = calculator.calculate(month(expenses, List.of()));
 		assertThat(result.summary().available()).isEqualTo(-10_000);
-		assertThat(result.warnings()).containsExactly(
-				new Warning(FOOD, 230_000, 330_000, 100_000, -10_000, List.of()),
-				new Warning(CAFE, 60_000, 70_000, 10_000, -10_000, List.of()));
+		assertThat(result.warnings()).hasSize(2);
+		assertThat(result.warnings().getFirst())
+				.isEqualTo(new Warning(FOOD, 230_000, 330_000, 100_000, -10_000, List.of()));
+		var cafeWarning = result.warnings().getLast();
+		assertThat(cafeWarning.category()).isEqualTo(CAFE);
+		assertThat(cafeWarning.excess()).isEqualTo(10_000);
+		assertThat(cafeWarning.available()).isEqualTo(-10_000);
+		assertThat(cafeWarning.options()).extracting(Option::code).containsExactly("CUT_SUBSCRIPTION", "CUT_SHOPPING");
+		assertThat(cafeWarning.options()).extracting(Option::availableAfter).containsOnly(0L);
+	}
+
+	@Test
+	void suggestsOnlyUnusedReduceBudgetsAndAcceptsAnExactMatch() {
+		var preferences = new EnumMap<>(plan(INCOME, TRIP, BUDGET).priority());
+		preferences.put(SHOPPING, KEEP);
+		var plan = new Plan(INCOME, BUDGET, preferences, BUDGET, null);
+		var expenses = List.of(cafe(1, 50_000), new Expense(2, TODAY, FOOD, 240_000, "식비"),
+				new Expense(3, TODAY, SUBSCRIPTION, 30_001, "구독"));
+		var snapshot = new MonthSnapshot(1, plan, expenses, List.of(), List.of());
+		var options = calculator.calculate(snapshot).warnings().getFirst().options();
+		assertThat(options).containsExactly(
+				new Option("CUT_CAFE", "커피 2회 줄이기", Map.of(CAFE, -10_000L, FOOD, 10_000L),
+						0, 0, 200_000, null),
+				new Option("USE_AVAILABLE", "여유 금액 1만 원 사용", Map.of(FOOD, 10_000L),
+						0, 0, 190_000, null));
+	}
+
+	@Test
+	void zeroAfterRecordingTheExpenseStillCoversTheExcess() {
+		var events = List.of(new Event(1, "예정", TODAY, 90_000, null));
+		var result = calculator.calculate(month(List.of(cafe(1, 70_000)), events));
+		assertThat(result.summary().available()).isZero();
+		assertThat(result.warnings().getFirst().options()).filteredOn("code", "USE_AVAILABLE")
+				.singleElement().extracting(Option::availableAfter).isEqualTo(0L);
+	}
+
+	@Test
+	void showsExactMoneyForCutsThatDoNotCorrespondToWholeOrders() {
+		var result = calculator.calculate(month(List.of(cafe(1, 70_001)), List.of()));
+		var food = result.warnings().getFirst().options().getFirst();
+		assertThat(food.label()).isEqualTo("식비 예산 10,001원 줄이기");
+		assertThat(food.budgetDelta()).containsEntry(FOOD, -10_001L);
 	}
 
 	@Test
