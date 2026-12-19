@@ -1,0 +1,82 @@
+package com.example.demo.plan;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.test.json.JsonCompareMode;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+import com.example.demo.DbTest;
+import com.example.demo.month.MonthStore;
+
+/** A02·A03을 실제 MySQL(moneyplan_test)로 확인한다. #12 이슈의 완료 기준. */
+class PlanApiTest extends DbTest {
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    MonthStore store;
+
+    private ResultActions putPlan(long version, String body) throws Exception {
+        return mvc.perform(put("/api/v1/months/2026-12/plan")
+                .header("X-Plan-Version", String.valueOf(version))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+    }
+
+    @Test
+    void A02_응답을_그대로_A03으로_보내면_첫_저장은_version_1() throws Exception {
+        String sample = mvc.perform(get("/api/v1/months/2026-12/sample"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        putPlan(0, sample)
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"version\":1}", JsonCompareMode.STRICT));
+
+        assertThat(store.loadMonth("2026-12").plan()).isEqualTo(SamplePlan.PLAN);
+    }
+
+    @Test
+    void A02는_DB를_바꾸지_않는다() throws Exception {
+        mvc.perform(get("/api/v1/months/2026-12/sample")).andExpect(status().isOk());
+        assertThat(store.loadMonth("2026-12").version()).isZero();
+    }
+
+    @Test
+    void 같은_버전_0으로_다시_첫_저장하면_409_STALE_VERSION() throws Exception {
+        putPlan(0, PlanValidationTest.SAMPLE).andExpect(status().isOk());
+        putPlan(0, PlanValidationTest.SAMPLE)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("STALE_VERSION"));
+        assertThat(store.loadMonth("2026-12").version()).isEqualTo(1);
+    }
+
+    @Test
+    void 수정_저장은_버전이_1_오르고_goal_null이면_목표가_지워진다() throws Exception {
+        putPlan(0, PlanValidationTest.SAMPLE).andExpect(status().isOk());
+        String noGoal = PlanValidationTest.SAMPLE.replaceAll("\"goal\": \\{[^}]*}", "\"goal\": null");
+
+        putPlan(1, noGoal)
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"version\":2}", JsonCompareMode.STRICT));
+        assertThat(store.loadMonth("2026-12").plan().goal()).isNull();
+    }
+
+    @Test
+    void 항목이_빠진_계획은_저장되지_않는다() throws Exception {
+        putPlan(0, PlanValidationTest.SAMPLE.replace("\"CAFE\": 60000, ", ""))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("INVALID_FIELD"));
+        assertThat(store.loadMonth("2026-12").version()).isZero();
+    }
+}
