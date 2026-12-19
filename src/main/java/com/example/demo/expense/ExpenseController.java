@@ -2,8 +2,6 @@ package com.example.demo.expense;
 
 import static com.example.demo.common.json.JsonFields.pathId;
 
-import java.util.List;
-
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -14,15 +12,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.example.demo.budget.MonthlyCalculation.Warning;
-import com.example.demo.budget.MonthlyCalculator;
-import com.example.demo.month.MonthChange;
 import com.example.demo.month.MonthChange.AddExpense;
 import com.example.demo.month.MonthChange.DeleteExpense;
 import com.example.demo.month.MonthChange.UpdateExpense;
-import com.example.demo.month.MonthStore;
-import com.example.demo.month.SaveResult;
-import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 
 import tools.jackson.databind.JsonNode;
 
@@ -33,12 +25,10 @@ import tools.jackson.databind.JsonNode;
 @RestController
 public class ExpenseController {
 
-    private final MonthStore store;
-    private final MonthlyCalculator calculator;
+    private final ExpenseService service;
 
-    public ExpenseController(MonthStore store, MonthlyCalculator calculator) {
-        this.store = store;
-        this.calculator = calculator;
+    public ExpenseController(ExpenseService service) {
+        this.service = service;
     }
 
     @PostMapping("/api/v1/months/{month}/expenses")
@@ -47,7 +37,7 @@ public class ExpenseController {
                                   @RequestHeader("X-Plan-Version") long version,
                                   @RequestBody JsonNode body) {
         ExpenseRequest req = ExpenseRequest.parse(month, body);
-        return save(month, version, new AddExpense(req.date(), req.category(), req.amount(), req.memo()));
+        return service.save(month, version, new AddExpense(req.date(), req.category(), req.amount(), req.memo()));
     }
 
     @PutMapping("/api/v1/months/{month}/expenses/{expenseId}")
@@ -57,23 +47,13 @@ public class ExpenseController {
                                   @RequestBody JsonNode body) {
         long id = pathId(expenseId, "expenseId");
         ExpenseRequest req = ExpenseRequest.parse(month, body);
-        return save(month, version, new UpdateExpense(id, req.date(), req.category(), req.amount(), req.memo()));
+        return service.save(month, version, new UpdateExpense(id, req.date(), req.category(), req.amount(), req.memo()));
     }
 
     @DeleteMapping("/api/v1/months/{month}/expenses/{expenseId}")
     public ExpenseResponse delete(@PathVariable String month,
                                   @PathVariable String expenseId,
                                   @RequestHeader("X-Plan-Version") long version) {
-        return save(month, version, new DeleteExpense(pathId(expenseId, "expenseId")));
+        return service.save(month, version, new DeleteExpense(pathId(expenseId, "expenseId")));
     }
-
-    private ExpenseResponse save(String month, long version, MonthChange change) {
-        SaveResult result = store.saveMonth(month, version, List.of(change));
-        List<Warning> warnings = calculator.calculate(store.loadMonth(month)).warnings();
-        return new ExpenseResponse(result.version(), result.targetId(), warnings);
-    }
-
-    /** {"version": n, "expenseId": id, "warnings": [...]}. */
-    @JsonPropertyOrder({"version", "expenseId", "warnings"})
-    public record ExpenseResponse(long version, long expenseId, List<Warning> warnings) {}
 }

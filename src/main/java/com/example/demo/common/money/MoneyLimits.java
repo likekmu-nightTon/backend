@@ -12,7 +12,7 @@ public final class MoneyLimits {
 
     public static long check(long amount, String field) {
         if (amount < 0 || amount > MAX_WON) {
-            throw new ApiException(ErrorCode.INVALID_AMOUNT, "금액은 0원 이상 1조 원 이하로 입력해 주세요.", field);
+            throw new ApiException(ErrorCode.INVALID_AMOUNT, "입력 금액이 허용 범위(최대 1조 원)를 벗어났습니다.", field);
         }
         return amount;
     }

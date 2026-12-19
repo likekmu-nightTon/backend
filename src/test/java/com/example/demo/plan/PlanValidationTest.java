@@ -93,6 +93,20 @@ class PlanValidationTest {
     }
 
     @Test
+    void 개별_금액과_월별_합계_상한을_저장_전에_검사한다() throws Exception {
+        expectError(SAMPLE.replace("\"targetAmount\": 500000", "\"targetAmount\": 1000000000001"),
+                422, "INVALID_AMOUNT", "goal.targetAmount");
+        expectError(SAMPLE.replace("\"allowance\": 400000", "\"allowance\": 9223372036854775807"),
+                422, "INVALID_AMOUNT", "income.allowance");
+        expectError(SAMPLE.replace("\"allowance\": 400000", "\"allowance\": 1000000000000"),
+                422, "INVALID_AMOUNT", "income");
+        expectError(SAMPLE.replace("\"CAFE\": 80000", "\"CAFE\": 1000000000000"),
+                422, "INVALID_AMOUNT", "last");
+        expectError(SAMPLE.replace("\"CAFE\": 60000", "\"CAFE\": 1000000000000"),
+                422, "INVALID_AMOUNT", "budget");
+    }
+
+    @Test
     void 목표_금액_0원이면_422_INVALID_AMOUNT() throws Exception {
         expectError(SAMPLE.replace("\"targetAmount\": 500000", "\"targetAmount\": 0"),
                 422, "INVALID_AMOUNT", "goal.targetAmount");

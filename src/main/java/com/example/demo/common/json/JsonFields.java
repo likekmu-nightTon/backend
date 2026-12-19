@@ -6,13 +6,14 @@ import java.time.format.DateTimeParseException;
 
 import com.example.demo.common.error.ApiException;
 import com.example.demo.common.error.ErrorCode;
+import com.example.demo.common.money.MoneyLimits;
 
 import tools.jackson.databind.JsonNode;
 
 /**
  * 요청 JSON에서 값을 하나씩 꺼내며 명세서 3절·8절 규칙으로 검사하는 도구 (A파트 공통).
  * - 값이 없거나 null → 422 INVALID_FIELD
- * - 금액이 정수가 아니거나(1.5, "100") 최솟값보다 작음 → 422 INVALID_AMOUNT
+ * - 금액이 정수가 아니거나(1.5, "100") 허용 범위를 벗어남 → 422 INVALID_AMOUNT
  * - 날짜가 YYYY-MM-DD 실제 날짜가 아님 → 422 INVALID_DATE
  * - 알 수 없는 코드, 빈 이름, 너무 긴 글 → 422 INVALID_FIELD
  * path는 오류 응답의 field에 그대로 들어간다 (예: "goal.targetAmount", "budget.CAFE").
@@ -40,7 +41,7 @@ public final class JsonFields {
         return value;
     }
 
-    /** 필수 금액. 원 단위 정수이고 min 이상이어야 한다. */
+    /** 필수 금액. 원 단위 정수이고 min 이상, 공통 상한 이하여야 한다. */
     public static long amount(JsonNode parent, String name, String path, long min) {
         return amount(parent, name, path, min, "금액은 " + min + "원 이상 입력해 주세요.");
     }
@@ -55,7 +56,7 @@ public final class JsonFields {
         if (amount < min) {
             throw new ApiException(ErrorCode.INVALID_AMOUNT, tooSmallMessage, path);
         }
-        return amount;
+        return MoneyLimits.check(amount, path);
     }
 
     /** 경로의 ID (expenseId 등). 양의 정수가 아니면 422 INVALID_FIELD. */
