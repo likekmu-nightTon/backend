@@ -68,51 +68,6 @@ jobs:
           path: build/reports/tests/test
           retention-days: 7
 
-  # CD: after the tests pass on main, build the jar and deploy it to the EC2 server.
-  deploy:
-    name: deploy to EC2
-    needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    concurrency:
-      group: deploy-ec2
-      cancel-in-progress: false
-    env:
-      EC2_HOST: ${{ secrets.EC2_HOST }}
-
-    steps:
-      - name: Get the code
-        uses: actions/checkout@v7
-
-      - name: Set up Java 21
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - name: Set up Gradle (with cache)
-        uses: gradle/actions/setup-gradle@v6
-
-      - name: Build the jar
-        run: ./gradlew bootJar --no-daemon
-
-      - name: Put the deploy key in place
-        env:
-          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
-        run: |
-          mkdir -p ~/.ssh
-          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
-
-      - name: Upload the jar and the setup script
-        run: |
-          scp -i ~/.ssh/deploy_key build/libs/demo-0.0.1-SNAPSHOT.jar "ubuntu@$EC2_HOST:~/app.jar"
-          scp -i ~/.ssh/deploy_key deploy/setup.sh "ubuntu@$EC2_HOST:~/setup.sh"
-
-      - name: Replace the jar and restart the app
-        run: ssh -i ~/.ssh/deploy_key "ubuntu@$EC2_HOST" "bash ~/setup.sh"
-
-      - name: Check the API from outside
-        run: curl -fsS --retry 10 --retry-delay 3 --retry-all-errors "http://$EC2_HOST:8080/api/v1/months/2026-12/sample" > /dev/null && echo "OK from outside"
+  # CD (deploy to EC2) was removed on 2026-12-20: the hackathon server was shut down.
+  # To deploy again, make a new server with deploy/setup.sh and bring the old "deploy" job
+  # back from PR #56 (it needs the EC2_HOST and EC2_SSH_KEY repository secrets).
